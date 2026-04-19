@@ -29,13 +29,13 @@ Browse the skill on [skills.sh/shivag/tango-research/tango-research](https://ski
 
 ## Prerequisites
 
-The skill calls **Gemini 2.5 Pro** as the critic, so you need a Gemini API key. Create `~/.agents/.env` with:
+The skill calls **Gemini 2.5 Pro** as the critic, so you need a Gemini API key. Create `~/.agents/tango.env` (preferred — scopes cleanly with [skills-watch](https://github.com/shivag/skills-watch) or any runtime guard) with:
 
 ```
 GEMINI_API_TANGO_KEY=your-key-here
 ```
 
-(`GEMINI_API_KEY` is accepted as a fallback.) Get a key at [aistudio.google.com](https://aistudio.google.com/apikey).
+`~/.agents/.env` is also accepted as a legacy fallback for users who keep a shared key-wallet. (`GEMINI_API_KEY` is accepted as a variable-name fallback in either file.) Get a key at [aistudio.google.com](https://aistudio.google.com/apikey).
 
 You also need Python 3 and the `google-genai` package:
 
