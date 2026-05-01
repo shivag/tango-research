@@ -13,6 +13,37 @@ You are executing **Tango Research Mode** — an adversarial brainstorming frame
 
 ## Phase 0: Bootstrap
 
+### Step 0a: Load judges and seed the cortex
+
+1. Read all `.md` files in `cortex/judges/`. Each file defines a persona.
+   The `catalyst.md` persona is ALWAYS active. Domain judges are active if
+   their `rubric_tags` match constraints in the rubric.
+
+2. For each active domain judge, check if the cortex has relevant content:
+   ```bash
+   python3 cortex/query.py "<judge's seed_query>" --mode semantic --limit 5
+   ```
+
+3. If fewer than 5 results are returned, seed the cortex:
+   ```bash
+   python3 cortex/ingest.py "<judge's seed_query>" --limit 100 --judge "<judge_name>"
+   python3 cortex/reindex.py
+   ```
+
+4. Note: first run will download the embedding model (~500MB). Subsequent runs
+   use the cached model.
+
+### Step 0b: Query cortex for prior knowledge
+
+Before writing the initial arena.md, query the cortex for relevant prior findings:
+```bash
+python3 cortex/query.py "<research goal>" --mode both --limit 10
+```
+
+If results include `type=finding` entries from prior Tango sessions, summarize
+them in the arena.md seed under a `## Prior Work (from Cortex)` section. This
+gives the Driver a head start and avoids re-discovering what was already proven.
+
 ### Step 1: Create the session workspace
 
 Determine the project root from the current working directory. Create:
@@ -212,6 +243,32 @@ If ALL items PASS:
 RUBRIC EVOLUTION: (propose harder Level N+1 items)
 ```
 
+### C2. Multi-judge evaluation (if judges are active)
+
+In addition to the Gemini Critic response, send the proposed patch to each
+active domain judge. For each judge:
+
+1. Read the judge's `.md` file to get their system prompt.
+2. Call Gemini with the judge's persona as the system prompt and the same
+   patch/rubric/spike payload used in Step C.
+3. Collect verdicts from all judges.
+
+If ANY judge returns REJECT, the patch is rejected. Log which judge rejected
+and their specific reasoning in `debate_log.md`.
+
+### C3. Catalyst check (every 3 rounds and on deadlock)
+
+At rounds 3, 6, 9 (and immediately on deadlock):
+
+1. Read `cortex/judges/catalyst.md` for the Catalyst system prompt.
+2. Send the current arena.md + rubric.md to Gemini with the Catalyst persona.
+3. The Catalyst queries the cortex with deliberately adjacent searches
+   and proposes cross-domain connections or reframings.
+4. Log the Catalyst's suggestions in `debate_log.md` under
+   `## Catalyst Insight (Round N)`.
+5. The Driver decides whether to incorporate the Catalyst's suggestion
+   into the next proposal. This is NOT auto-applied.
+
 ### D. Process verdict
 
 - **ACCEPT:** Apply patch to `arena.md`. **Also rewrite the ELI12 summary at the top to reflect the new state, and add a row to the ELI12 Changelog** describing the user-facing delta (what a 12-year-old would notice changed — NOT the equation or parameter name). Update `debate_log.md`.
@@ -276,6 +333,54 @@ Output: one row per relaxable sub-item, then a prose summary of the 🚨 flags.
 When done criteria met or 10 rounds exhausted:
 
 1. Add `## Final Summary` to `debate_log.md` (rounds, levels achieved, key decisions, spikes).
+
+### Step 2a: Write findings back to cortex
+
+Extract the 5-10 most important conclusions from the final `arena.md` and
+write them back to the cortex:
+
+```python
+import sqlite3, json, pathlib
+from datetime import datetime, timezone
+
+VAULT_DB = pathlib.Path.home() / ".cortex" / "vault.db"
+conn = sqlite3.connect(VAULT_DB)
+now = datetime.now(timezone.utc).isoformat()
+session_name = "<SESSION_NAME>"
+
+findings = [
+    # Extract these from the final arena.md
+    {"claim": "...", "evidence": "spike|citation|inference", "section": "..."},
+]
+
+for i, f in enumerate(findings):
+    conn.execute(
+        "INSERT OR IGNORE INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            f"finding_{session_name}_{i:03d}",
+            "finding",
+            f["claim"][:100],  # title = truncated claim
+            f["claim"],        # content = full claim
+            None, None,
+            "tango_session",
+            None, None,
+            now,
+            "tango_research",
+            session_name,
+            json.dumps([]),
+            f["evidence"],
+        ),
+    )
+
+conn.commit()
+conn.close()
+```
+
+Then rebuild the index:
+```bash
+python3 cortex/reindex.py
+```
+
 2. Git commit and push:
 ```bash
 git add tango/<SESSION>/

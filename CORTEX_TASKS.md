@@ -9,7 +9,7 @@ Hand this to Claude Code alongside `CORTEX_SPEC.md`. Check items off as you go.
 - [ ] `cortex/ingest.py` — Semantic Scholar → vault.db ingestion
   - Test: `python3 cortex/ingest.py "heavy metal water filtration" --limit 20`
   - Verify: `sqlite3 ~/.cortex/vault.db "SELECT count(*) FROM documents"`
-- [ ] `cortex/reindex.py` — vault.db → LanceDB vector index
+- [ ] `cortex/reindex.py` — vault.db → sqlite-vec embeddings (in-place)
   - First run downloads nomic-embed-text (~500MB)
   - Test: `python3 cortex/reindex.py`
 - [ ] `cortex/query.py` — Search (keyword + semantic + status)
@@ -39,13 +39,25 @@ Hand this to Claude Code alongside `CORTEX_SPEC.md`. Check items off as you go.
 
 ## Dependencies
 
+Install into a dedicated venv (do not pollute site-packages):
+
 ```bash
-pip install sentence-transformers lancedb
+python3 -m venv ~/.venv-cortex
+~/.venv-cortex/bin/pip install --upgrade pip
+~/.venv-cortex/bin/pip install sentence-transformers sqlite-vec requests pysqlite3 einops
 ```
+
+`pysqlite3` is required on macOS — system Python's stdlib `sqlite3` is built
+without extension loading, which `sqlite-vec` needs. `einops` is required by
+the nomic-embed-text-v1.5 model code (loaded via `trust_remote_code=True`).
+
+Each `cortex/*.py` re-execs into `~/.venv-cortex/bin/python3` automatically when
+the venv exists, so calls in SKILL.md keep using `python3 cortex/...` unchanged.
 
 ## Notes
 
-- `sentence-transformers` pulls in PyTorch (~2GB). One-time install.
+- `sentence-transformers` pulls in PyTorch (~2GB) inside the venv. One-time install.
+- `sqlite-vec` is a tiny SQLite extension; the vector index lives inside `vault.db`.
 - Semantic Scholar API: no key needed for basic use. 1 req/sec rate limit.
 - The embedding model (`nomic-embed-text-v1.5`) downloads on first `reindex.py` run (~500MB). Cached after.
 - All code in `CORTEX_SPEC.md` is the reference implementation. Copy it into the actual files.

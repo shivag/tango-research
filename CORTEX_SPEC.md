@@ -22,8 +22,9 @@ are verified by executable Spike scripts. This is untouched.
    abstracts, session findings, web snippets) with full lineage metadata. This is the
    source of truth. It lives outside the repo so it persists across projects.
 
-2. **`~/.cortex/index/`** — A LanceDB vector index derived from vault.db. Rebuildable
-   at any time via `cortex/reindex.py`. Disposable.
+2. **`vec_documents` virtual table inside `vault.db`** — A `sqlite-vec` vector index
+   over the same documents. Rebuildable at any time via `cortex/reindex.py`.
+   Disposable; lives in the same SQLite file so storage stays unified.
 
 3. **`cortex/judges/*.md`** — Persona definition files (YAML frontmatter + system prompt)
    that define domain experts and the Catalyst. These are committed to git.
@@ -35,10 +36,13 @@ are verified by executable Spike scripts. This is untouched.
 
 ```
 ~/.cortex/
-├── vault.db              # SQLite + FTS5 — all content, metadata, lineage
-└── index/                # LanceDB vector embeddings — rebuildable from vault.db
-    └── cortex.lance/
+└── vault.db   # SQLite — documents table + FTS5 vtable + vec0 vtable
 ```
+
+All Python deps live in a dedicated venv at `~/.venv-cortex` so they don't
+contaminate the user's site-packages. Each `cortex/*.py` script begins with a
+re-exec block that auto-switches into that venv if it exists, so a generic
+`python3 cortex/foo.py` invocation Just Works.
 
 ### Repo Layout (after build)
 
@@ -50,9 +54,9 @@ tango-research/
 │   ├── judges/
 │   │   ├── catalyst.md            # Always-present divergent thinker
 │   │   └── water_chemist.md       # Example domain judge
-│   ├── reindex.py                 # Vault → LanceDB rebuilder
+│   ├── reindex.py                 # Vault → vec_documents rebuilder (sqlite-vec)
 │   ├── ingest.py                  # Semantic Scholar → vault.db ingestion
-│   ├── query.py                   # Search the cortex (FTS5 + LanceDB)
+│   ├── query.py                   # Search the cortex (FTS5 + sqlite-vec)
 │   └── init_db.py                 # Create vault.db with schema
 ├── CORTEX_SPEC.md                 # This file
 ├── CORTEX_TASKS.md                # Build checklist
@@ -64,22 +68,37 @@ tango-research/
 ## Task 1: `cortex/init_db.py`
 
 Create `~/.cortex/vault.db` with the following schema. Idempotent — safe to run
-multiple times.
+multiple times. Defines three tables: `documents` (canonical store), an FTS5
+shadow for keyword search, and a `vec0` virtual table for vector search.
 
 ```python
 #!/usr/bin/env python3
 """Initialize the Tango Cortex vault database."""
-import sqlite3
-import pathlib
+import os, sys, pathlib
+
+_venv_dir = pathlib.Path.home() / ".venv-cortex"
+_venv_py = _venv_dir / "bin" / "python3"
+if _venv_py.exists() and pathlib.Path(sys.prefix) != _venv_dir:
+    os.execv(str(_venv_py), [str(_venv_py)] + sys.argv)
+
+try:
+    import pysqlite3 as sqlite3  # macOS stdlib sqlite3 lacks extension loading
+except ImportError:
+    import sqlite3
+import sqlite_vec
 
 CORTEX_DIR = pathlib.Path.home() / ".cortex"
 VAULT_DB = CORTEX_DIR / "vault.db"
+EMBED_DIM = 768  # nomic-embed-text-v1.5
 
 def init():
     CORTEX_DIR.mkdir(parents=True, exist_ok=True)
-    (CORTEX_DIR / "index").mkdir(exist_ok=True)
 
     conn = sqlite3.connect(VAULT_DB)
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
+
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS documents (
             id          TEXT PRIMARY KEY,
@@ -104,8 +123,7 @@ def init():
         CREATE INDEX IF NOT EXISTS idx_documents_session ON documents(session);
     """)
 
-    # FTS5 virtual table for keyword search
-    # Check if it exists first (FTS5 tables can't use IF NOT EXISTS)
+    # FTS5 virtual table — created once (FTS5 doesn't support IF NOT EXISTS)
     cursor = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='documents_fts'"
     )
@@ -115,7 +133,6 @@ def init():
                 title, content, content=documents, content_rowid=rowid
             )
         """)
-        # Triggers to keep FTS in sync
         conn.executescript("""
             CREATE TRIGGER IF NOT EXISTS documents_ai AFTER INSERT ON documents BEGIN
                 INSERT INTO documents_fts(rowid, title, content)
@@ -131,6 +148,17 @@ def init():
                 INSERT INTO documents_fts(rowid, title, content)
                 VALUES (new.rowid, new.title, new.content);
             END;
+        """)
+
+    # vec0 virtual table for vector search — also doesn't support IF NOT EXISTS
+    cursor = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='vec_documents'"
+    )
+    if not cursor.fetchone():
+        conn.execute(f"""
+            CREATE VIRTUAL TABLE vec_documents USING vec0(
+                embedding FLOAT[{EMBED_DIM}]
+            )
         """)
 
     conn.commit()
@@ -260,59 +288,66 @@ if __name__ == "__main__":
 
 ## Task 3: `cortex/reindex.py`
 
-Reads all documents from vault.db, embeds them with nomic-embed-text, and writes
-to the LanceDB vector index. Can be run at any time to rebuild the index.
+Reads all documents from vault.db, embeds them with nomic-embed-text, and
+writes them into the `vec_documents` virtual table (sqlite-vec). Can be run at
+any time to rebuild the index — it `DELETE`s `vec_documents` first, so it's a
+full rebuild.
 
 ```python
 #!/usr/bin/env python3
-"""Rebuild the LanceDB vector index from vault.db."""
-import sqlite3
-import pathlib
+"""Rebuild the sqlite-vec index from vault.db."""
+import os, sys, pathlib
+
+_venv_dir = pathlib.Path.home() / ".venv-cortex"
+_venv_py = _venv_dir / "bin" / "python3"
+if _venv_py.exists() and pathlib.Path(sys.prefix) != _venv_dir:
+    os.execv(str(_venv_py), [str(_venv_py)] + sys.argv)
+
+try:
+    import pysqlite3 as sqlite3
+except ImportError:
+    import sqlite3
+import sqlite_vec
 
 VAULT_DB = pathlib.Path.home() / ".cortex" / "vault.db"
-INDEX_DIR = pathlib.Path.home() / ".cortex" / "index"
 
 def reindex():
-    # Lazy imports so startup is fast when just checking status
-    import lancedb
     from sentence_transformers import SentenceTransformer
 
     conn = sqlite3.connect(VAULT_DB)
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
     conn.row_factory = sqlite3.Row
-    rows = conn.execute("SELECT id, content, title, type, source, year, tags FROM documents").fetchall()
-    conn.close()
+
+    rows = conn.execute(
+        "SELECT rowid, id, content, title FROM documents"
+    ).fetchall()
 
     if not rows:
         print("✗ Vault is empty. Nothing to index.")
+        conn.close()
         return
 
     print(f"  Loading embedding model (nomic-embed-text-v1.5)...")
     model = SentenceTransformer("nomic-ai/nomic-embed-text-v1.5", trust_remote_code=True)
 
-    # Prepare texts for embedding (prefix with "search_document: " per nomic spec)
+    # Prefix per nomic spec
     texts = [f"search_document: {row['title'] or ''} {row['content']}" for row in rows]
     print(f"  Embedding {len(texts)} documents...")
     embeddings = model.encode(texts, show_progress_bar=True, batch_size=32)
 
-    # Build LanceDB table
-    data = []
-    for i, row in enumerate(rows):
-        data.append({
-            "id": row["id"],
-            "text": row["content"][:500],  # Store truncated text for display
-            "title": row["title"] or "",
-            "type": row["type"],
-            "source": row["source"],
-            "year": row["year"],
-            "tags": row["tags"] or "[]",
-            "vector": embeddings[i].tolist(),
-        })
+    # Replace all vectors — full rebuild
+    conn.execute("DELETE FROM vec_documents")
+    for row, emb in zip(rows, embeddings):
+        conn.execute(
+            "INSERT INTO vec_documents(rowid, embedding) VALUES (?, ?)",
+            (row["rowid"], sqlite_vec.serialize_float32(emb.tolist())),
+        )
+    conn.commit()
+    conn.close()
 
-    db = lancedb.connect(str(INDEX_DIR))
-    # Overwrite existing table
-    db.create_table("cortex", data, mode="overwrite")
-
-    print(f"✓ Indexed {len(data)} documents into {INDEX_DIR}/cortex.lance")
+    print(f"✓ Indexed {len(rows)} documents into vec_documents (vault.db)")
 
 if __name__ == "__main__":
     reindex()
@@ -322,23 +357,34 @@ if __name__ == "__main__":
 
 ## Task 4: `cortex/query.py`
 
-Search the cortex using both keyword (FTS5) and semantic (LanceDB) search.
+Search the cortex using both keyword (FTS5) and semantic (sqlite-vec) search.
 
 ```python
 #!/usr/bin/env python3
-"""Query the Tango Cortex — keyword search (FTS5) and semantic search (LanceDB)."""
-import sqlite3
-import json
+"""Query the Tango Cortex — keyword search (FTS5) and semantic search (sqlite-vec)."""
+import os, sys, pathlib
+
+_venv_dir = pathlib.Path.home() / ".venv-cortex"
+_venv_py = _venv_dir / "bin" / "python3"
+if _venv_py.exists() and pathlib.Path(sys.prefix) != _venv_dir:
+    os.execv(str(_venv_py), [str(_venv_py)] + sys.argv)
+
+try:
+    import pysqlite3 as sqlite3
+except ImportError:
+    import sqlite3
 import argparse
-import pathlib
 
 VAULT_DB = pathlib.Path.home() / ".cortex" / "vault.db"
-INDEX_DIR = pathlib.Path.home() / ".cortex" / "index"
+
+def _connect():
+    conn = sqlite3.connect(VAULT_DB)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 def keyword_search(query: str, limit: int = 10) -> list[dict]:
     """Full-text keyword search via SQLite FTS5."""
-    conn = sqlite3.connect(VAULT_DB)
-    conn.row_factory = sqlite3.Row
+    conn = _connect()
     results = conn.execute("""
         SELECT d.id, d.title, d.content, d.source, d.year, d.type,
                rank
@@ -352,21 +398,29 @@ def keyword_search(query: str, limit: int = 10) -> list[dict]:
     return [dict(r) for r in results]
 
 def semantic_search(query: str, limit: int = 10) -> list[dict]:
-    """Vector similarity search via LanceDB."""
-    import lancedb
+    """Vector similarity search via sqlite-vec."""
+    import sqlite_vec
     from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer("nomic-ai/nomic-embed-text-v1.5", trust_remote_code=True)
-    # Prefix with "search_query: " per nomic spec
-    embedding = model.encode(f"search_query: {query}")
+    embedding = model.encode(f"search_query: {query}").tolist()
 
-    db = lancedb.connect(str(INDEX_DIR))
-    table = db.open_table("cortex")
-    results = table.search(embedding.tolist()).limit(limit).to_list()
+    conn = _connect()
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
 
-    return [{"id": r["id"], "title": r["title"], "text": r["text"],
-             "source": r["source"], "year": r["year"], "type": r["type"],
-             "distance": r.get("_distance")} for r in results]
+    results = conn.execute("""
+        SELECT d.id, d.title, d.content, d.source, d.year, d.type,
+               vec_documents.distance AS distance
+        FROM vec_documents
+        JOIN documents d ON d.rowid = vec_documents.rowid
+        WHERE vec_documents.embedding MATCH ?
+          AND k = ?
+        ORDER BY distance
+    """, (sqlite_vec.serialize_float32(embedding), limit)).fetchall()
+    conn.close()
+    return [dict(r) for r in results]
 
 def search(query: str, mode: str = "semantic", limit: int = 10):
     """Unified search interface."""
@@ -391,12 +445,18 @@ def search(query: str, mode: str = "semantic", limit: int = 10):
 
 def status():
     """Print vault stats."""
-    conn = sqlite3.connect(VAULT_DB)
+    import sqlite_vec
+    conn = _connect()
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
     total = conn.execute("SELECT count(*) FROM documents").fetchone()[0]
     by_source = conn.execute("SELECT source, count(*) FROM documents GROUP BY source").fetchall()
     by_type = conn.execute("SELECT type, count(*) FROM documents GROUP BY type").fetchall()
+    indexed = conn.execute("SELECT count(*) FROM vec_documents").fetchone()[0] \
+        if conn.execute("SELECT name FROM sqlite_master WHERE name='vec_documents'").fetchone() else 0
     conn.close()
-    print(f"Vault: {total} documents")
+    print(f"Vault: {total} documents ({indexed} embedded)")
     for source, count in by_source:
         print(f"  {source}: {count}")
     for dtype, count in by_type:
@@ -633,15 +693,25 @@ python3 cortex/reindex.py
 
 ## Dependencies
 
-Add to the project (or install globally):
+Install into a dedicated venv so the user's site-packages stay clean:
 
-```
-pip install sentence-transformers lancedb
+```bash
+python3 -m venv ~/.venv-cortex
+~/.venv-cortex/bin/pip install --upgrade pip
+~/.venv-cortex/bin/pip install sentence-transformers sqlite-vec requests pysqlite3 einops
 ```
 
-`sentence-transformers` pulls in `torch` (~2GB). The `nomic-embed-text-v1.5` model
-downloads on first use (~500MB). After that, everything runs locally with zero API
-keys needed for the index.
+Each `cortex/*.py` script auto-execs into `~/.venv-cortex/bin/python3` if the
+venv exists, so a generic `python3 cortex/foo.py` invocation lands in the right
+interpreter. `pysqlite3` is required on macOS because the system Python's
+`sqlite3` is built without `--enable-loadable-sqlite-extensions`, which
+`sqlite-vec` needs. `einops` is needed by the nomic-embed-text-v1.5 model code
+(loaded via `trust_remote_code=True`) and isn't pulled in transitively.
+
+`sentence-transformers` pulls in `torch` (~2GB) inside the venv. The
+`nomic-embed-text-v1.5` model downloads on first use (~500MB) into the
+HuggingFace cache. After that, everything runs locally with zero API keys
+needed for the index.
 
 Semantic Scholar API requires no key for basic use (100 req/5 min). For higher
 limits, get a free key at https://www.semanticscholar.org/product/api.
