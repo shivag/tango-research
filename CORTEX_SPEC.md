@@ -906,3 +906,27 @@ python3 cortex/query.py "Faradaic" --mode keyword --limit 5
 # 5. Check stats
 python3 cortex/query.py --status
 ```
+
+---
+
+## Task 7: `tango-team` Components
+
+`tango-team` is a meta-skill that acts as the Principal Investigator. It orchestrates 3 serial `tango-research` loops, aggregates their findings, ranks the ideas, updates a persistent Top-K Leaderboard, and produces an Executive Summary.
+
+### `cortex/team_orchestrator.py`
+
+This script provides the execution engine for the PI.
+
+```bash
+# Seed a new session (creates 3 theses and sets up dirs)
+python3 cortex/team_orchestrator.py seed "Lead pipes"
+# Or run in auto-seeding mode to pull from the Top-K Leaderboard
+python3 cortex/team_orchestrator.py seed auto
+
+# Synthesize results after the serial sprints
+python3 cortex/team_orchestrator.py synthesize --session_dir tango/2026-05-02_lead_pipes
+```
+
+### `skills/tango-team/SKILL.md`
+
+A distinct skill file that defines the PI workflow. It instructs the agent to run the `team_orchestrator.py` seed, run the modified `tango-research` loop serially 3 times (while compounding failure modes), and then synthesize.
