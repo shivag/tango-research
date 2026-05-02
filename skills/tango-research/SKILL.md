@@ -192,6 +192,20 @@ git commit -m "tango: rubric approved (level 1)"
 git push
 ```
 
+### Phase 0.5: Deep Research Seed
+
+Now that the constraints are locked, run a targeted Gemini Deep Research pass. This prevents generic hallucinations by feeding the strict rubric bounds directly into the search agent.
+
+```bash
+# Run the deep research script and seed the vault
+python3 cortex/deep_research.py --rubric tango/<SESSION>/rubric.md --session <SESSION>
+
+# Rebuild the vector index with the new findings
+python3 cortex/reindex.py
+```
+
+The Driver must review these targeted findings (from `vault.db` or via `cortex/query.py`) to formulate the first patch in Phase 1.
+
 ---
 
 ## Phase 1: Tango Loop (max 10 rounds)
