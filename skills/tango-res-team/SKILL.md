@@ -1,5 +1,5 @@
 ---
-name: tango-team
+name: tango-res-team
 description: The Principal Investigator. Orchestrates 3 serial tango-research sprints to explore different technical directions. It compounds knowledge across threads and sessions, ending with a group meeting synthesis and updating the Top-K Leaderboard. Use when you want to explore the design space broadly before committing to a single deep Tango loop.
 ---
 
@@ -9,10 +9,10 @@ You are executing **Tango Team Mode**. You act as the Principal Investigator (PI
 
 ## Phase 0: The Lab Grant (Seeding)
 
-1. Determine the topic. If the user provided a topic (e.g., `tango-team "Lead pipes"`), use it. If the user just typed `tango-team auto`, run the seed script in auto mode.
+1. Determine the topic. If the user provided a topic (e.g., `tango-res-team "Lead pipes"`), use it. If the user just typed `tango-res-team auto`, run the seed script in auto mode.
 2. Run the team orchestrator:
    ```bash
-   python3 cortex/team_orchestrator.py seed "<topic or auto>"
+   python3 cortex/res_team_orchestrator.py seed "<topic or auto>"
    ```
 3. The script will output a newly created session directory (e.g., `SESSION_DIR=tango/2026-05-02_advanced_water...`). **Note this path.**
 
@@ -41,7 +41,7 @@ Once all 3 threads have a final `arena.md`:
 
 1. Run the synthesis and leaderboard update:
    ```bash
-   python3 cortex/team_orchestrator.py synthesize --session_dir <SESSION_DIR>
+   python3 cortex/res_team_orchestrator.py synthesize --session_dir <SESSION_DIR>
    ```
 2. The orchestrator will:
    - Rank the ideas.
@@ -58,7 +58,7 @@ Once all 3 threads have a final `arena.md`:
 1. Git add and commit the session.
    ```bash
    git add <SESSION_DIR>
-   git commit -m "tango-team: complete sprint on <topic>"
+   git commit -m "tango-res-team: complete sprint on <topic>"
    ```
 2. Print the contents of `<SESSION_DIR>/exec_summary.md` to the user.
 3. Inform the user that the Top-K Leaderboard and Immutable Principles have been updated in the Cortex.

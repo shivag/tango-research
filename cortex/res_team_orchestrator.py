@@ -86,6 +86,8 @@ def seed(topic: str):
     
     conn = connect_db()
     
+    client = genai.Client(api_key=api_key)
+    
     # Auto-seeding logic if topic is empty
     if not topic or topic == "auto":
         print("  Auto-seeding mode active. Querying leaderboard...")
@@ -94,14 +96,22 @@ def seed(topic: str):
             topic = f"{top_idea['title']}: {top_idea['content']}"
             print(f"  Selected top idea: {topic}")
         else:
-            print("  No top ideas found. Falling back to default: 'Advanced Water Filtration'")
-            topic = "Advanced Water Filtration"
+            print("  No top ideas found. Initiating Cold-Start generative seeding...")
+            recent_docs = conn.execute("SELECT type, title, content FROM documents WHERE type IN ('finding', 'paper') ORDER BY ingested_at DESC LIMIT 5").fetchall()
+            if recent_docs:
+                docs_text = "\n".join([f"- [{d['type']}] {d['title']}: {d['content'][:200]}..." for d in recent_docs])
+                prompt = f"Our lab's idea leaderboard is empty. Based on these 5 most recently ingested documents, generate a highly relevant, single 5-10 word engineering problem/topic for our next research sprint:\n\n{docs_text}"
+                resp = client.models.generate_content(model='gemini-2.5-pro', contents=prompt, config=types.GenerateContentConfig(temperature=0.7))
+                topic = resp.text.strip()
+                print(f"  Cold-Start generated topic: {topic}")
+            else:
+                print("  No recent docs found either. Falling back to default: 'Advanced Water Filtration'")
+                topic = "Advanced Water Filtration"
 
     # Query Cortex for immutable principles
     principles = conn.execute("SELECT content FROM documents WHERE type='immutable_principle' LIMIT 10").fetchall()
     principle_text = "\n".join([f"- {p['content']}" for p in principles]) if principles else "None yet."
 
-    client = genai.Client(api_key=api_key)
     prompt = f"""
 You are the Principal Investigator (PI) of an advanced engineering lab. We are investigating the following topic:
 TOPIC: {topic}
