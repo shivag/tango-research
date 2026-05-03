@@ -7,32 +7,32 @@ description: The Principal Investigator. Automatically triages 10 divergent tech
 
 You are executing **Tango Team Mode**. You act as the Principal Investigator (PI) of an advanced engineering lab. Your job is to generate 3 competing technical approaches (theses), assign "grad students" to sprint on them serially, and synthesize their findings into an executive summary and a top-K leaderboard.
 
-## Phase 0: Automated Triage (The 10->3 Funnel)
+## Execution: The One-Flow Pipeline
 
-1. Determine the topic. If the user provided a topic (e.g., `tango-res-team "Lead pipes"`), use it. If the user just typed `tango-res-team auto`, run the seed script in auto mode.
-2. Run the team orchestrator:
+You must execute the entire pipeline end-to-end autonomously. Do not stop to ask the user for permission between phases.
+
+1. **Determine the Topic:** If the user provided a topic (e.g., `tango-res-team "Lead pipes"`), use it. If they typed `auto`, use "auto".
+2. **Run Triage & Deep Research:**
+   Execute the orchestrator script with the `--run-deep` flag. This will automatically brainstorm 10 ideas, triage to the Top 3, and run `deep_research.py` to ground them in reality.
    ```bash
-   python3 cortex/res_team_orchestrator.py seed "<topic or auto>"
+   python3 cortex/res_team_orchestrator.py seed --run-deep "<topic or auto>"
    ```
-3. The script will automatically brainstorm 10 theses, perform a heuristic physics check, log the 7 failures to `vault.db`, and output a `sprint_plan.md` containing only the Top 3 survivors.
-4. Note the output session directory (e.g., `SESSION_DIR=tango/2026-05-02_advanced_water...`).
+3. **Capture Session Dir:** The script will output a newly created session directory (e.g., `SESSION_DIR=tango/2026-05-02_advanced_water...`). **Note this path.**
 
-## Phase 1: The Grad Students (Deep Dive)
+## Phase 1: The Grad Students (Inner Tango Loop)
 
-You will now execute a rigorous "Sprint" version of `tango-research` for the curated survivors. 
+You will now execute the highly rigorous `tango-research` inner loop for the curated survivors. 
+**CRITICAL:** Before starting this phase, you MUST read `skills/tango-research/SKILL.md` to ensure you are following the exact adversarial physics-proving mechanism (binary rubrics, Driver/Critic debate, python Spikes).
+
 Go into the `SESSION_DIR` and open `sprint_plan.md`. Treat this file as your checklist.
 
 For **EACH** of the surviving 3 thread directories sequentially:
 
 1. **Draft Rubric:** Read the goal/angle in the thread's `rubric.md`. Draft a complete `rubric.md` (using the standard Tango rules: `(phys)`, `(mfg)`, binary constraints).
-2. **Deep Research Seed:** Run the deep research script to ground this thread:
-   ```bash
-   python3 cortex/deep_research.py --rubric <thread_dir>/rubric.md --session <session_slug>_<thread_id>
-   ```
-3. **Sprint Loop:** Run exactly **3 rounds** of the standard `tango-research` Driver/Critic loop. 
-   - *Goal:* Not a perfect design, but finding the boundaries and fatal flaws.
-   - *Critic:* Send proposals to Gemini to evaluate against the rubric.
-4. **Mid-Session Write-back:** The fatal flaws discovered here will be caught automatically during synthesis, but if you hit a massive breakthrough, note it clearly in the `arena.md`.
+2. **Sprint Loop:** You must act as the Driver and execute exactly **3 rounds** of the rigorous `tango-research` Driver/Critic loop for this thread. 
+   - *Goal:* Not a perfect design, but actively proving out the physics and finding the boundaries and fatal flaws.
+   - *Critic:* Send proposals to Gemini to evaluate against the strict rubric.
+3. **Mid-Session Write-back:** The fatal flaws discovered here will be caught automatically during synthesis.
 
 *Crucially: Because you run these serially, when you act as the Driver for Thread B, you already know why Thread A failed. Do not repeat Thread A's mistakes.*
 

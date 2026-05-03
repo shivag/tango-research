@@ -80,7 +80,7 @@ def connect_db():
 
 # --- Core Logic ---
 
-def seed(topic: str):
+def seed(topic: str, project: str = "general"):
     api_key = get_api_key()
     if not api_key:
         print("✗ GEMINI_API_KEY not found.")
@@ -114,12 +114,19 @@ def seed(topic: str):
     principles = conn.execute("SELECT content FROM documents WHERE type='immutable_principle' LIMIT 10").fetchall()
     principle_text = "\n".join([f"- {p['content']}" for p in principles]) if principles else "None yet."
 
+    # Query Cortex for existing promising ideas to branch off
+    ideas = conn.execute("SELECT title, content FROM documents WHERE type='promising_idea' ORDER BY year DESC LIMIT 5").fetchall()
+    promising_text = "\n".join([f"- {i['title']}: {i['content']}" for i in ideas]) if ideas else "None yet."
+
     prompt = f"""
 You are the Principal Investigator (PI) of an advanced engineering lab. We are investigating the following topic:
 TOPIC: {topic}
 
 Here are the immutable principles discovered from our past failures in the lab. YOU MUST NOT propose any direction that violates these principles:
 {principle_text}
+
+Here are the top Promising Ideas currently on our lab's leaderboard. Use these as a starting point to branch off or combine into your new divergent directions:
+{promising_text}
 
 PHASE 1: BRAINSTORMING
 Brainstorm EXACTLY 10 wildly different, parallel technical directions to solve this problem. Push the boundaries of physics, materials, and chemistry.
@@ -146,7 +153,7 @@ If it survives the physics check, mark it as highly viable.
     
     session_slug = topic[:20].replace(" ", "_").lower().strip("_")
     session_name = f"{datetime.now().strftime('%Y-%m-%d')}_{session_slug}"
-    base_dir = pathlib.Path("tango") / session_name
+    base_dir = pathlib.Path("tango") / project / session_name
     base_dir.mkdir(parents=True, exist_ok=True)
     
     print(f"✓ Created session: {session_name}")
@@ -190,6 +197,7 @@ If it survives the physics check, mark it as highly viable.
     (base_dir / "sprint_plan.md").write_text(sprint_plan)
     print(f"✓ Generated sprint_plan.md with Top {len(top_survivors)} ideas.")
     print(f"\nSESSION_DIR={base_dir}")
+    return base_dir, top_survivors
 
 def synthesize(session_dir: str):
     base_dir = pathlib.Path(session_dir)
@@ -374,8 +382,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Tango Team Orchestrator")
     subparsers = parser.add_subparsers(dest="command")
     
-    seed_parser = subparsers.add_parser("seed", help="Generate 3 theses and setup team workspace")
+    seed_parser = subparsers.add_parser("seed", help="Generate theses, triage, and setup team workspace")
     seed_parser.add_argument("topic", nargs="?", default="auto", help="Topic to research, or 'auto' to use leaderboard")
+    seed_parser.add_argument("--project", default="general", help="Project name to nest the session under (e.g. pfas_project)")
+    seed_parser.add_argument("--run-deep", action="store_true", help="Automatically run deep_research.py for the survivors")
     
     synth_parser = subparsers.add_parser("synthesize", help="Group meeting synthesis and leaderboard update")
     synth_parser.add_argument("--session_dir", required=True, help="Path to tango team session directory")
@@ -383,7 +393,18 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     if args.command == "seed":
-        seed(args.topic)
+        session_dir, survivors = seed(args.topic, args.project)
+        if args.run_deep:
+            import subprocess
+            print("\n==============================================")
+            print("  Automated Pipeline: Running Deep Research")
+            print("==============================================")
+            for t in survivors:
+                rubric_path = session_dir / f"thread_{t['id']}" / "rubric.md"
+                session_name = f"{session_dir.name}_{t['id']}"
+                print(f"\n> Running Deep Research for Thread: {t['id']}")
+                subprocess.run([sys.executable, "cortex/deep_research.py", "--rubric", str(rubric_path), "--session", session_name])
+            print("\n✓ Deep Research complete for all surviving threads.")
     elif args.command == "synthesize":
         synthesize(args.session_dir)
     else:
