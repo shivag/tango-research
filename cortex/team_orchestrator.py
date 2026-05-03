@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tango Team Orchestrator: Handles auto-seeding, meta-synthesis, and top-K leaderboard."""
+"""Tango Team Orchestrator: Auto-seeding, 4-axis meta-synthesis, and Top-K leaderboard."""
 
 import os
 import sys
@@ -25,6 +25,8 @@ from pydantic import BaseModel, Field
 
 VAULT_DB = pathlib.Path.home() / ".cortex" / "vault.db"
 
+# --- Schemas ---
+
 class Thesis(BaseModel):
     id: str = Field(description="A short string ID for this direction, e.g., 'chemical_faradaic'")
     description: str = Field(description="Detailed 2-3 sentence description of the direction to explore.")
@@ -36,11 +38,16 @@ class ThesesList(BaseModel):
 class RankedIdea(BaseModel):
     title: str
     description: str
-    score: int = Field(description="Score from 1-100 based on viability and cost.")
+    ev: int = Field(description="Expected Value (1-10): Impact if successful.")
+    simplicity: int = Field(description="Simplicity (1-10): How easy it is to test physically.")
+    viability: int = Field(description="Viability (1-10): Physics and engineering realism.")
+    big_leap: int = Field(description="Big Leap (1-10): Is this a massive structural shift?")
+    total_score: int = Field(description="Sum of the 4 axes.")
     rationale: str
 
 class Leaderboard(BaseModel):
     top_ideas: list[RankedIdea]
+    mutant_idea: RankedIdea = Field(description="A divergent mutant idea created by merging two other ideas.")
 
 class SynthesisReport(BaseModel):
     eli12: str = Field(description="1-paragraph ELI12 executive summary.")
@@ -50,6 +57,9 @@ class SynthesisReport(BaseModel):
     fatal_flaws: list[str] = Field(description="Specific flaws to write to the cortex.")
     breakthroughs: list[str] = Field(description="Core breakthroughs to write to the cortex.")
     immutable_principles: list[str] = Field(description="Extracted principles that future sessions must never violate.")
+    unexplored_tangents: list[str] = Field(description="New, totally different ideas discovered tangentially during research.")
+
+# --- Helpers ---
 
 def get_api_key():
     for env_path in ["~/.agents/tango.env", "~/.agents/.env"]:
@@ -65,6 +75,8 @@ def connect_db():
     conn = sqlite3.connect(VAULT_DB)
     conn.row_factory = sqlite3.Row
     return conn
+
+# --- Core Logic ---
 
 def seed(topic: str):
     api_key = get_api_key()
@@ -114,8 +126,6 @@ Generate exactly 3 radically different technical directions (theses) to explore 
     data = json.loads(response.text)
     theses = data.get("theses", [])
     
-    # Write the output as a JSON line so bash scripts can parse it easily, 
-    # or just create the directories right here.
     session_slug = topic[:20].replace(" ", "_").lower().strip("_")
     session_name = f"{datetime.now().strftime('%Y-%m-%d')}_{session_slug}"
     base_dir = pathlib.Path("tango") / session_name
@@ -123,17 +133,17 @@ Generate exactly 3 radically different technical directions (theses) to explore 
     
     print(f"✓ Created session: {session_name}")
     
-    # Write the theses to a manifest
-    manifest_path = base_dir / "team_manifest.json"
-    with open(manifest_path, "w") as f:
-        json.dump(theses, f, indent=2)
+    sprint_plan = f"# Sprint Plan: {topic}\n\nExecute the following sprints serially. Ensure you compound knowledge (if Thread A fails on a physics limit, Thread B must adapt).\n\n"
     
     for t in theses:
         thread_dir = base_dir / f"thread_{t['id']}"
         thread_dir.mkdir(exist_ok=True)
         (thread_dir / "rubric.md").write_text(f"# Goal: {t['description']}\n\nDirection: {t['angle']}\n")
         print(f"  -> Created thread: {thread_dir.name} ({t['angle']})")
+        sprint_plan += f"- [ ] **Thread `{t['id']}`** ({t['angle']}): {t['description']}\n"
         
+    (base_dir / "sprint_plan.md").write_text(sprint_plan)
+    print(f"✓ Generated sprint_plan.md")
     print(f"\nSESSION_DIR={base_dir}")
 
 def synthesize(session_dir: str):
@@ -145,7 +155,6 @@ def synthesize(session_dir: str):
     api_key = get_api_key()
     client = genai.Client(api_key=api_key)
     
-    # Gather all arena.md files
     arenas = {}
     for d in base_dir.iterdir():
         if d.is_dir() and d.name.startswith("thread_"):
@@ -178,6 +187,7 @@ Produce an Executive Summary containing:
 4. Next actionable steps.
 5. Extract specific fatal flaws and core breakthroughs.
 6. Extract ANY Immutable Principles (e.g., "316L cannot be printed below 0.8mm walls reliably") to save for the future.
+7. Unexplored Tangents: Did any failed approach reveal a cool idea for a DIFFERENT problem? Extract it.
     """
     
     response = client.models.generate_content(
@@ -213,7 +223,7 @@ Produce an Executive Summary containing:
     print("✓ Wrote exec_summary.md")
     
     # Meta-writeback to Cortex
-    conn = sqlite3.connect(VAULT_DB)
+    conn = connect_db()
     now = datetime.now(timezone.utc).isoformat()
     session_slug = base_dir.name
     
@@ -231,25 +241,47 @@ Produce an Executive Summary containing:
     for ip in report.get("immutable_principles", []):
         insert_doc("immutable_principle", "Immutable Principle", ip)
         
+    # Write unexplored tangents directly as promising ideas so they get picked up in the leaderboard run
+    new_tangents = report.get("unexplored_tangents", [])
+    for tangent in new_tangents:
+        insert_doc("promising_idea", "Unexplored Tangent", tangent)
+        
     conn.commit()
-    print("✓ Compounded knowledge into vault.db (flaws, breakthroughs, principles)")
+    print(f"✓ Compounded knowledge into vault.db (including {len(new_tangents)} open tangents)")
     
     # Update Leaderboard
-    update_leaderboard(client, conn, report.get("eli12", ""), session_slug)
+    update_leaderboard(client, conn, report.get("eli12", ""))
 
-def update_leaderboard(client, conn, new_idea: str, session_slug: str):
-    print("  Updating Top-K Leaderboard...")
-    # Get existing ideas
+def update_leaderboard(client, conn, recent_summary: str):
+    print("  Updating Top-K Leaderboard with 4-Axis Prioritization and Catalyst...")
+    
     existing = conn.execute("SELECT title, content FROM documents WHERE type='promising_idea'").fetchall()
-    ideas_text = f"NEW IDEA FROM RECENT SESSION:\n{new_idea}\n\nEXISTING IDEAS:\n"
+    ideas_text = f"RECENT CONTEXT:\n{recent_summary}\n\nEXISTING IDEAS & TANGENTS:\n"
     for r in existing:
         ideas_text += f"- {r['title']}: {r['content']}\n"
         
+    # Load catalyst persona if exists
+    catalyst_text = "Act as a divergent thinker."
+    cat_path = pathlib.Path("cortex/judges/catalyst.md")
+    if cat_path.exists():
+        catalyst_text = cat_path.read_text()
+        
     prompt = f"""
-You are the Lab Director. Review the new idea and the existing leaderboard of promising ideas.
-Rank the absolute top 5 most promising ideas for future research. Focus on technical viability and impact.
+You are the Lab Director acting alongside The Catalyst.
 
-IDEAS:
+CATALYST PERSONA:
+{catalyst_text}
+
+Review the existing ideas and new tangents. Rank the absolute top 5 most promising ideas for future research.
+You MUST use the following 4-Axis scoring mechanism (1-10 for each):
+- Expected Value (EV)
+- Simplicity (ease of physical testing)
+- Viability (physics realism)
+- Big Leap (is it a paradigm shift?)
+
+Finally, acting as the Catalyst, take two distinct ideas and FORCE them together into a "Mutant Idea" that scores extremely high on the Big Leap axis.
+
+IDEAS TO RANK:
 {ideas_text}
     """
     
@@ -259,25 +291,38 @@ IDEAS:
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=Leaderboard,
-            temperature=0.2
+            temperature=0.4
         ),
     )
     
     lb = json.loads(response.text)
     
-    # Wipe old promising ideas and insert new Top-K
+    # Wipe old promising ideas
     conn.execute("DELETE FROM documents WHERE type='promising_idea'")
     now = datetime.now(timezone.utc).isoformat()
-    for i, idea in enumerate(lb.get("top_ideas", [])):
+    
+    all_ideas = lb.get("top_ideas", [])
+    if lb.get("mutant_idea"):
+        mutant = lb.get("mutant_idea")
+        mutant["title"] = "[MUTANT] " + mutant.get("title", "Mutant Idea")
+        all_ideas.append(mutant)
+        
+    for i, idea in enumerate(all_ideas):
         doc_id = f"promising_idea_{now.replace(':','').replace('-','')}_{i}"
+        
+        # Build composite content
+        content = f"{idea.get('description', '')}\n\nRationale: {idea.get('rationale', '')}\nEV:{idea.get('ev')}/10 | Simplicity:{idea.get('simplicity')}/10 | Viability:{idea.get('viability')}/10 | Leap:{idea.get('big_leap')}/10"
+        
+        total_score = idea.get('total_score', 0)
+        
         conn.execute(
             "INSERT INTO documents (id, type, title, content, year, source, ingested_at, ingested_by, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (doc_id, "promising_idea", idea["title"], idea["description"], int(idea["score"]), "tango_team", now, "pi_agent", json.dumps(["leaderboard"]))
+            (doc_id, "promising_idea", idea["title"], content, int(total_score), "tango_team", now, "pi_agent", json.dumps(["leaderboard"]))
         )
     conn.commit()
     conn.close()
     
-    print("✓ Updated Top-K Leaderboard in Cortex.")
+    print("✓ Updated 4-Axis Top-K Leaderboard in Cortex.")
     print("  Run 'python3 cortex/reindex.py' to update the vector index.")
 
 if __name__ == "__main__":

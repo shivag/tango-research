@@ -19,9 +19,9 @@ You are executing **Tango Team Mode**. You act as the Principal Investigator (PI
 ## Phase 1: The Grad Students (Serial Compounding)
 
 You will now execute a shortened "Sprint" version of `tango-research` for each thread. 
-Go into the `SESSION_DIR` and read `team_manifest.json` to see the 3 theses.
+Go into the `SESSION_DIR` and open `sprint_plan.md`. Treat this file as your checklist.
 
-For **EACH** thread directory (`thread_A`, `thread_B`, `thread_C`) sequentially:
+For **EACH** thread directory sequentially:
 
 1. **Draft Rubric:** Read the goal/angle in the thread's `rubric.md`. Draft a complete `rubric.md` (using the standard Tango rules: `(phys)`, `(mfg)`, binary constraints).
 2. **Deep Research Seed:** Run the deep research script to ground this thread:
