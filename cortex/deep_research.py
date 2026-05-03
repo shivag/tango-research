@@ -72,6 +72,17 @@ RUBRIC:
 {rubric_text}
 
 Output 5 to 10 highly specific technical findings. For each finding, provide the exact claim, the evidence/URL you found via search, and which specific rubric constraint it addresses.
+
+You MUST format your output strictly as a JSON block with the following schema:
+{{
+  "findings": [
+    {{
+      "claim": "A specific, actionable technical claim or capability found in research.",
+      "evidence": "The source, URL, or citation backing this claim.",
+      "relevance": "How this specifically addresses one of the rubric constraints."
+    }}
+  ]
+}}
 """
 
     print("  Querying Gemini (this may take a few minutes as it searches the web)...")
@@ -80,14 +91,18 @@ Output 5 to 10 highly specific technical findings. For each finding, provide the
         contents=prompt,
         config=types.GenerateContentConfig(
             tools=[{"google_search": {}}],
-            response_mime_type="application/json",
-            response_schema=ResearchReport,
             temperature=0.2
         ),
     )
 
     try:
-        report = json.loads(response.text)
+        # Extract json from markdown block if present
+        text = response.text
+        if "```json" in text:
+            text = text.split("```json")[1].split("```")[0]
+        elif "```" in text:
+            text = text.split("```")[1].split("```")[0]
+        report = json.loads(text.strip())
     except Exception as e:
         print(f"✗ Failed to parse Gemini response: {e}")
         sys.exit(1)
