@@ -153,7 +153,7 @@ If it survives the physics check, mark it as highly viable.
     
     session_slug = topic[:20].replace(" ", "_").lower().strip("_")
     session_name = f"{datetime.now().strftime('%Y-%m-%d')}_{session_slug}"
-    base_dir = pathlib.Path("tango") / project / session_name
+    base_dir = pathlib.Path.home() / "code" / project / "tango" / session_name
     base_dir.mkdir(parents=True, exist_ok=True)
     
     print(f"✓ Created session: {session_name}")
