@@ -911,14 +911,14 @@ python3 cortex/query.py --status
 
 ## Task 7: `tango-res-team` Components
 
-`tango-res-team` is a meta-skill that acts as the Principal Investigator. It orchestrates 3 serial `tango-research` loops, aggregates their findings, ranks the ideas, updates a persistent Top-K Leaderboard, and produces an Executive Summary.
+`tango-res-team` is a meta-skill that acts as the Principal Investigator. It employs a **10-to-3 Automated Triage Funnel**. First, it brainstorms 10 divergent technical directions and uses a zero-shot LLM heuristic check to instantly prune ideas that violate basic physics or kinetics. It curates the Top 3 surviving ideas. Then, it orchestrates 3 serial `tango-research` deep loops on those survivors, aggregates findings, ranks the ideas, updates a persistent Top-K Leaderboard, and produces an Executive Summary.
 
 ### `cortex/res_team_orchestrator.py`
 
 This script provides the execution engine for the PI.
 
 ```bash
-# Seed a new session (creates 3 theses and sets up dirs)
+# Seed a new session (creates 10 theses, triages, and sets up dirs for top 3)
 python3 cortex/res_team_orchestrator.py seed "Lead pipes"
 # Or run in auto-seeding mode to pull from the Top-K Leaderboard
 python3 cortex/res_team_orchestrator.py seed auto
@@ -929,4 +929,4 @@ python3 cortex/res_team_orchestrator.py synthesize --session_dir tango/2026-05-0
 
 ### `skills/tango-res-team/SKILL.md`
 
-A distinct skill file that defines the PI workflow. It instructs the agent to run the `res_team_orchestrator.py` seed, run the modified `tango-research` loop serially 3 times (while compounding failure modes), and then synthesize.
+A distinct skill file that defines the PI workflow. It instructs the agent to run the `res_team_orchestrator.py` seed (which handles the automated triage), run the modified `tango-research` deep loop serially 3 times on the survivors (while compounding failure modes), and then synthesize.

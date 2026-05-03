@@ -27,13 +27,15 @@ VAULT_DB = pathlib.Path.home() / ".cortex" / "vault.db"
 
 # --- Schemas ---
 
-class Thesis(BaseModel):
+class EvaluatedThesis(BaseModel):
     id: str = Field(description="A short string ID for this direction, e.g., 'chemical_faradaic'")
     description: str = Field(description="Detailed 2-3 sentence description of the direction to explore.")
     angle: str = Field(description="The unique angle or approach (e.g., 'Biological', 'Mechanical', 'Chemical').")
+    fatal_flaw: str = Field(description="If this idea has a fatal physics/kinetics/scaling flaw, describe it. Otherwise put 'None'.")
+    is_viable: bool = Field(description="True ONLY if NO fatal flaw exists and the idea is highly viable.")
 
-class ThesesList(BaseModel):
-    theses: list[Thesis]
+class TriageResult(BaseModel):
+    evaluated_ideas: list[EvaluatedThesis] = Field(description="Exactly 10 wildly divergent ideas with their heuristic evaluations.")
 
 class RankedIdea(BaseModel):
     title: str
@@ -119,22 +121,28 @@ TOPIC: {topic}
 Here are the immutable principles discovered from our past failures in the lab. YOU MUST NOT propose any direction that violates these principles:
 {principle_text}
 
-Generate exactly 3 radically different technical directions (theses) to explore to solve this problem. For example, one chemical, one mechanical, one topological.
+PHASE 1: BRAINSTORMING
+Brainstorm EXACTLY 10 wildly different, parallel technical directions to solve this problem. Push the boundaries of physics, materials, and chemistry.
+
+PHASE 2: FATAL FLAW HEURISTIC CHECK
+For each of the 10 ideas, perform a rapid heuristic check. Does this violate fundamental thermodynamics, kinetics (e.g., takes 4 hours for a 5-second flow), conductivity limits, or scale?
+If it does, explain the fatal flaw and mark it as NOT viable.
+If it survives the physics check, mark it as highly viable.
     """
     
-    print("  Generating 3 parallel theses...")
+    print("  Generating 10 divergent theses and performing 1-shot Triage...")
     response = client.models.generate_content(
         model='gemini-2.5-pro',
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
-            response_schema=ThesesList,
+            response_schema=TriageResult,
             temperature=0.7
         ),
     )
     
     data = json.loads(response.text)
-    theses = data.get("theses", [])
+    evaluated_ideas = data.get("evaluated_ideas", [])
     
     session_slug = topic[:20].replace(" ", "_").lower().strip("_")
     session_name = f"{datetime.now().strftime('%Y-%m-%d')}_{session_slug}"
@@ -143,17 +151,44 @@ Generate exactly 3 radically different technical directions (theses) to explore 
     
     print(f"✓ Created session: {session_name}")
     
-    sprint_plan = f"# Sprint Plan: {topic}\n\nExecute the following sprints serially. Ensure you compound knowledge (if Thread A fails on a physics limit, Thread B must adapt).\n\n"
+    now = datetime.now(timezone.utc).isoformat()
+    survivors = []
+    failed_count = 0
     
-    for t in theses:
+    for idea in evaluated_ideas:
+        if idea["is_viable"]:
+            survivors.append(idea)
+        else:
+            # Log failure to cortex
+            failed_count += 1
+            flaw_text = f"Idea: {idea['description']}\n\nFatal Flaw: {idea['fatal_flaw']}"
+            doc_id = f"finding_{session_slug}_{now.replace(':','').replace('-','')}_{hash(idea['id'])%1000000}"
+            conn.execute(
+                "INSERT INTO documents (id, type, title, content, source, ingested_at, ingested_by, session, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (doc_id, "finding", f"Fatal Flaw: {idea['id']}", flaw_text, "pi_agent_triage", now, "pi_agent", session_slug, json.dumps(["triage_failure"]))
+            )
+            
+    conn.commit()
+    print(f"  Triaged 10 ideas: {failed_count} killed by physics. {len(survivors)} survived.")
+    
+    # Take top 3 survivors (or less if fewer survived)
+    top_survivors = survivors[:3]
+    
+    if not top_survivors:
+        print("✗ ALL 10 ideas failed the heuristic check! The problem might be physically impossible under current constraints.")
+        sys.exit(1)
+    
+    sprint_plan = f"# Sprint Plan: {topic}\n\nThe PI generated 10 ideas and immediately triaged {failed_count} of them for physics violations. The following Top {len(top_survivors)} surviving ideas are ready for rigorous Deep Research.\n\n"
+    
+    for t in top_survivors:
         thread_dir = base_dir / f"thread_{t['id']}"
         thread_dir.mkdir(exist_ok=True)
         (thread_dir / "rubric.md").write_text(f"# Goal: {t['description']}\n\nDirection: {t['angle']}\n")
-        print(f"  -> Created thread: {thread_dir.name} ({t['angle']})")
+        print(f"  -> Curated Top Thread: {thread_dir.name} ({t['angle']})")
         sprint_plan += f"- [ ] **Thread `{t['id']}`** ({t['angle']}): {t['description']}\n"
         
     (base_dir / "sprint_plan.md").write_text(sprint_plan)
-    print(f"✓ Generated sprint_plan.md")
+    print(f"✓ Generated sprint_plan.md with Top {len(top_survivors)} ideas.")
     print(f"\nSESSION_DIR={base_dir}")
 
 def synthesize(session_dir: str):
@@ -238,7 +273,7 @@ Produce an Executive Summary containing:
     session_slug = base_dir.name
     
     def insert_doc(dtype, title, content):
-        doc_id = f"{dtype}_{session_slug}_{now.replace(':','').replace('-','')}_{hash(title)%10000}"
+        doc_id = f"{dtype}_{session_slug}_{now.replace(':','').replace('-','')}_{hash(title + content)%1000000}"
         conn.execute(
             "INSERT INTO documents (id, type, title, content, authors, year, source, source_id, url, ingested_at, ingested_by, session, tags, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (doc_id, dtype, title[:100], content, None, None, "tango_team", None, None, now, "pi_agent", session_slug, json.dumps([]), None)
