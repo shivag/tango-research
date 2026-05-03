@@ -103,7 +103,7 @@ def seed(topic: str, project: str = "general"):
             if recent_docs:
                 docs_text = "\n".join([f"- [{d['type']}] {d['title']}: {d['content'][:200]}..." for d in recent_docs])
                 prompt = f"Our lab's idea leaderboard is empty. Based on these 5 most recently ingested documents, generate a highly relevant, single 5-10 word engineering problem/topic for our next research sprint:\n\n{docs_text}"
-                resp = client.models.generate_content(model='gemini-2.5-pro', contents=prompt, config=types.GenerateContentConfig(temperature=0.7))
+                resp = client.models.generate_content(model='gemini-2.5-flash', contents=prompt, config=types.GenerateContentConfig(temperature=0.7))
                 topic = resp.text.strip()
                 print(f"  Cold-Start generated topic: {topic}")
             else:
@@ -139,7 +139,7 @@ If it survives the physics check, mark it as highly viable.
     
     print("  Generating 10 divergent theses and performing 1-shot Triage...")
     response = client.models.generate_content(
-        model='gemini-2.5-pro',
+        model='gemini-2.5-flash',
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -244,7 +244,7 @@ Produce an Executive Summary containing:
     """
     
     response = client.models.generate_content(
-        model='gemini-2.5-pro',
+        model='gemini-2.5-flash',
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -339,7 +339,7 @@ IDEAS TO RANK:
     """
     
     response = client.models.generate_content(
-        model='gemini-2.5-pro',
+        model='gemini-2.5-flash',
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",

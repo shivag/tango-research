@@ -87,7 +87,7 @@ You MUST format your output strictly as a JSON block with the following schema:
 
     print("  Querying Gemini (this may take a few minutes as it searches the web)...")
     response = client.models.generate_content(
-        model='gemini-2.5-pro',
+        model='gemini-2.5-flash',
         contents=prompt,
         config=types.GenerateContentConfig(
             tools=[{"google_search": {}}],
