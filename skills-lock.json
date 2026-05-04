@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "skills": {
+    "tango-res-team": {
+      "source": "/Users/shiva/code/tango-research/skills/tango-res-team",
+      "sourceType": "local",
+      "computedHash": "ceacb2e5757048d3acb849febe173959b8924b5c1e54f50ffb19e3e496df8a60"
+    },
+    "tango-research": {
+      "source": "/Users/shiva/code/tango-research/skills/tango-research",
+      "sourceType": "local",
+      "computedHash": "61a1f604a90cd1c40db2c4c05aa0363ff315697667629b26c9db04486a160c52"
+    }
+  }
+}

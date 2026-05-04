@@ -68,6 +68,8 @@ You are an expert engineering researcher. You have been given a strict rubric co
 Your task is to conduct a deep web search (using the Google Search tool) to find the absolute state-of-the-art approaches, materials, or methodologies that fit WITHIN these exact constraints.
 Do not return generic solutions that violate the constraints (e.g., do not suggest $1000 solutions if the budget constraint is $20).
 
+CRITICAL INSTRUCTION: You MUST PARAPHRASE your findings in your own words. Do NOT quote verbatim from any website, paper, or source. Synthesize the findings into your own words to avoid recitation filters.
+
 RUBRIC:
 {rubric_text}
 
@@ -85,26 +87,45 @@ You MUST format your output strictly as a JSON block with the following schema:
 }}
 """
 
-    print("  Querying Gemini (this may take a few minutes as it searches the web)...")
-    response = client.models.generate_content(
-        model='gemini-2.5-flash',
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            tools=[{"google_search": {}}],
-            temperature=0.2
-        ),
-    )
+    max_retries = 3
+    report = None
+    
+    for attempt in range(max_retries):
+        print(f"  Querying Gemini (Attempt {attempt+1}/{max_retries})...")
+        response = client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                tools=[{"google_search": {}}],
+                temperature=0.2 + (attempt * 0.2)
+            ),
+        )
 
-    try:
-        # Extract json from markdown block if present
-        text = response.text
-        if "```json" in text:
-            text = text.split("```json")[1].split("```")[0]
-        elif "```" in text:
-            text = text.split("```")[1].split("```")[0]
-        report = json.loads(text.strip())
-    except Exception as e:
-        print(f"✗ Failed to parse Gemini response: {e}")
+        try:
+            text = response.text
+            if text is None:
+                candidate = response.candidates[0] if response.candidates else None
+                reason = str(getattr(candidate, 'finish_reason', '')) if candidate else ''
+                if 'RECITATION' in reason or 'SAFETY' in reason:
+                    print(f"  Warning: Generation blocked by {reason}. Retrying...")
+                    continue
+                raise ValueError(f"Response text is None. Candidate: {candidate}")
+                
+            if "```json" in text:
+                text = text.split("```json")[1].split("```")[0]
+            elif "```" in text:
+                text = text.split("```")[1].split("```")[0]
+            report = json.loads(text.strip())
+            break
+        except json.JSONDecodeError as e:
+            print(f"  Warning: JSON parsing failed: {e}. Retrying...")
+        except Exception as e:
+            print(f"✗ Failed to parse Gemini response: {e}")
+            if attempt == max_retries - 1:
+                sys.exit(1)
+                
+    if not report:
+        print(f"✗ Failed to get a valid response after {max_retries} attempts.")
         sys.exit(1)
 
     findings = report.get("findings", [])

@@ -407,10 +407,12 @@ IDEAS TO RANK:
     conn.close()
     
     # Generate Markdown Leaderboard
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     leaderboard_md = "# Project Top Ideas & Leaderboard\n\n"
-    leaderboard_md += "*Auto-generated and re-ranked after every Tango session.*\n\n"
+    leaderboard_md += f"*Auto-generated and re-ranked after every Tango session. Last Updated: {now_str}*\n\n"
     for idea in all_ideas:
         leaderboard_md += f"## {idea['title']}\n"
+        leaderboard_md += f"**Generated At:** {now_str}\n\n"
         leaderboard_md += f"**Description (ELI5):** {idea.get('description', '')}\n\n"
         leaderboard_md += f"**Impact & Rationale:** {idea.get('rationale', '')}\n\n"
         leaderboard_md += f"**Scores:** EV: {idea.get('ev')}/10 | Simplicity: {idea.get('simplicity')}/10 | Viability: {idea.get('viability')}/10 | Leap: {idea.get('big_leap')}/10 | **Total: {idea.get('total_score', 0)}**\n\n"
@@ -447,7 +449,8 @@ if __name__ == "__main__":
                 rubric_path = session_dir / f"thread_{t['id']}" / "test_constraints.py"
                 session_name = f"{session_dir.name}_{t['id']}"
                 print(f"\n> Running Deep Research for Thread: {t['id']}")
-                subprocess.run([sys.executable, "cortex/deep_research.py", "--rubric", str(rubric_path), "--session", session_name])
+                deep_research_path = str(pathlib.Path(__file__).resolve().parent / "deep_research.py")
+                subprocess.run([sys.executable, deep_research_path, "--rubric", str(rubric_path), "--session", session_name])
             print("\n✓ Deep Research complete for all surviving threads.")
     elif args.command == "synthesize":
         synthesize(args.session_dir)
