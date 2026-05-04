@@ -15,7 +15,7 @@ You must execute the entire pipeline end-to-end autonomously. Do not stop to ask
 2. **Run Triage & Deep Research:**
    Execute the orchestrator script with the `--run-deep` flag. This will automatically brainstorm 10 ideas, triage to the Top 3, and run `deep_research.py` to ground them in reality.
    ```bash
-   python3 ~/code/tango-research/cortex/res_team_orchestrator.py seed --run-deep "<topic or auto>" --project "$(basename $PWD)"
+   python3 ~/.agents/skills/tango-research/scripts/cortex/res_team_orchestrator.py seed --run-deep "<topic or auto>" --project "$(basename $PWD)"
    ```
 3. **Capture Session Dir:** The script will output a newly created session directory (e.g., `SESSION_DIR=tango/2026-05-02_advanced_water...`). **Note this path.**
 
@@ -40,7 +40,7 @@ Once all 3 threads have a final `arena.md` and their test suites have been run:
 
 1. Run the synthesis and leaderboard update:
    ```bash
-   python3 ~/code/tango-research/cortex/res_team_orchestrator.py synthesize --session_dir <SESSION_DIR>
+   python3 ~/.agents/skills/tango-research/scripts/cortex/res_team_orchestrator.py synthesize --session_dir <SESSION_DIR>
    ```
 2. The orchestrator will:
    - Rank the ideas.
@@ -49,7 +49,7 @@ Once all 3 threads have a final `arena.md` and their test suites have been run:
    - Update the Top-K Leaderboard.
 3. Rebuild the vector index so the new principles are searchable:
    ```bash
-   python3 ~/code/tango-research/cortex/reindex.py
+   python3 ~/.agents/skills/tango-research/scripts/cortex/reindex.py
    ```
 
 ## Phase 3: Presentation
