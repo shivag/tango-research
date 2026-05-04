@@ -22,23 +22,21 @@ You must execute the entire pipeline end-to-end autonomously. Do not stop to ask
 ## Phase 1: The Grad Students (Inner Tango Loop)
 
 You will now execute the highly rigorous `tango-research` inner loop for the curated survivors. 
-**CRITICAL:** Before starting this phase, you MUST read `skills/tango-research/SKILL.md` to ensure you are following the exact adversarial physics-proving mechanism (binary rubrics, Driver/Critic debate, python Spikes).
+**CRITICAL:** Before starting this phase, you MUST read `skills/tango-research/SKILL.md` to ensure you are following the exact TDD Spike-First mechanism (executable `test_constraints.py` suites).
 
 Go into the `SESSION_DIR` and open `sprint_plan.md`. Treat this file as your checklist.
 
 For **EACH** of the surviving 3 thread directories sequentially:
 
-1. **Draft Rubric:** Read the goal/angle in the thread's `rubric.md`. Draft a complete `rubric.md` (using the standard Tango rules: `(phys)`, `(mfg)`, binary constraints).
-2. **Sprint Loop:** You must act as the Driver and execute exactly **3 rounds** of the rigorous `tango-research` Driver/Critic loop for this thread. 
-   - *Goal:* Not a perfect design, but actively proving out the physics and finding the boundaries and fatal flaws.
-   - *Critic:* Send proposals to Gemini to evaluate against the strict rubric.
-3. **Mid-Session Write-back:** The fatal flaws discovered here will be caught automatically during synthesis.
+1. **Draft Test Suite:** The orchestrator seeded a basic `test_constraints.py`. You must expand this into a complete executable constraint suite (using `assert` statements) based on the thread's physical/biological realities.
+2. **Sprint Loop (TDD):** Act as the Driver to propose physical/biological models in `models/proposed_model.py`. Run the test suite. If it fails, iterate or declare a fatal flaw.
+3. **Mid-Session Write-back:** The fatal flaws mathematically proven here will be caught automatically during synthesis.
 
-*Crucially: Because you run these serially, when you act as the Driver for Thread B, you already know why Thread A failed. Do not repeat Thread A's mistakes.*
+*Crucially: Because you run these serially, when you act as the Driver for Thread B, you already know why Thread A failed. Do not repeat Thread A's mistakes. Check `cortex/spike_registry/` for any reusable verified math/code.*
 
 ## Phase 2: The Group Meeting (Synthesis)
 
-Once all 3 threads have a final `arena.md`:
+Once all 3 threads have a final `arena.md` and their test suites have been run:
 
 1. Run the synthesis and leaderboard update:
    ```bash

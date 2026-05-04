@@ -190,7 +190,35 @@ If it survives the physics check, mark it as highly viable.
     for t in top_survivors:
         thread_dir = base_dir / f"thread_{t['id']}"
         thread_dir.mkdir(exist_ok=True)
-        (thread_dir / "rubric.md").write_text(f"# Goal: {t['description']}\n\nDirection: {t['angle']}\n")
+        test_content = f"""#!/usr/bin/env python3
+# Goal: {t['description']}
+# Direction: {t['angle']}
+
+import sys
+import os
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), 'models')))
+
+try:
+    from proposed_model import calculate_metrics
+except ImportError:
+    print("FAIL: models/proposed_model.py not found or missing calculate_metrics().")
+    sys.exit(1)
+
+def test_constraints():
+    print("Running Constraint Tests...")
+    metrics = calculate_metrics()
+    
+    # Add your assert statements here based on physical/biological constraints.
+    # Example: assert 'energy' in metrics, "Model must output energy"
+
+    print("PASS: All constraints met.")
+    
+if __name__ == "__main__":
+    test_constraints()
+"""
+        (thread_dir / "test_constraints.py").write_text(test_content)
+        (thread_dir / "models").mkdir(exist_ok=True)
         print(f"  -> Curated Top Thread: {thread_dir.name} ({t['angle']})")
         sprint_plan += f"- [ ] **Thread `{t['id']}`** ({t['angle']}): {t['description']}\n"
         
@@ -239,7 +267,7 @@ Produce an Executive Summary containing:
 3. The technical core (which thread won and why the others failed).
 4. Next actionable steps.
 5. Extract specific fatal flaws and core breakthroughs.
-6. Extract ANY Immutable Principles (e.g., "316L cannot be printed below 0.8mm walls reliably") to save for the future.
+6. Extract ANY Immutable Principles. IMPORTANT: Format these as `PRINCIPLE: <domain>/<specific_metric> <operator> <value> | SOURCE: <script_name>`. (e.g. `PRINCIPLE: pfas/atomization_energy >= 5.8 kWh/1000gal | SOURCE: proposed_model.py`).
 7. Unexplored Tangents: Did any failed approach reveal a cool idea for a DIFFERENT problem? Extract it.
     """
     
@@ -280,11 +308,14 @@ Produce an Executive Summary containing:
     now = datetime.now(timezone.utc).isoformat()
     session_slug = base_dir.name
     
-    def insert_doc(dtype, title, content):
+    project_name = base_dir.parent.parent.name
+    
+    def insert_doc(dtype, title, content, custom_tags=None):
         doc_id = f"{dtype}_{session_slug}_{now.replace(':','').replace('-','')}_{hash(title + content)%1000000}"
+        tags = custom_tags if custom_tags else []
         conn.execute(
             "INSERT INTO documents (id, type, title, content, authors, year, source, source_id, url, ingested_at, ingested_by, session, tags, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (doc_id, dtype, title[:100], content, None, None, "tango_team", None, None, now, "pi_agent", session_slug, json.dumps([]), None)
+            (doc_id, dtype, title[:100], content, None, None, "tango_team", None, None, now, "pi_agent", session_slug, json.dumps(tags), None)
         )
         
     for flaw in report.get("fatal_flaws", []):
@@ -297,18 +328,18 @@ Produce an Executive Summary containing:
     # Write unexplored tangents directly as promising ideas so they get picked up in the leaderboard run
     new_tangents = report.get("unexplored_tangents", [])
     for tangent in new_tangents:
-        insert_doc("promising_idea", "Unexplored Tangent", tangent)
+        insert_doc("promising_idea", "Unexplored Tangent", tangent, custom_tags=["tangent", f"project:{project_name}"])
         
     conn.commit()
     print(f"✓ Compounded knowledge into vault.db (including {len(new_tangents)} open tangents)")
     
     # Update Leaderboard
-    update_leaderboard(client, conn, report.get("eli12", ""))
+    update_leaderboard(client, conn, report.get("eli12", ""), base_dir, project_name)
 
-def update_leaderboard(client, conn, recent_summary: str):
-    print("  Updating Top-K Leaderboard with 4-Axis Prioritization and Catalyst...")
+def update_leaderboard(client, conn, recent_summary: str, base_dir: pathlib.Path, project_name: str):
+    print(f"  Updating Top-K Leaderboard for project '{project_name}'...")
     
-    existing = conn.execute("SELECT title, content FROM documents WHERE type='promising_idea'").fetchall()
+    existing = conn.execute("SELECT title, content FROM documents WHERE type='promising_idea' AND tags LIKE ?", (f"%project:{project_name}%",)).fetchall()
     ideas_text = f"RECENT CONTEXT:\n{recent_summary}\n\nEXISTING IDEAS & TANGENTS:\n"
     for r in existing:
         ideas_text += f"- {r['title']}: {r['content']}\n"
@@ -350,8 +381,8 @@ IDEAS TO RANK:
     
     lb = json.loads(response.text)
     
-    # Wipe old promising ideas
-    conn.execute("DELETE FROM documents WHERE type='promising_idea'")
+    # Wipe old promising ideas for THIS PROJECT only
+    conn.execute("DELETE FROM documents WHERE type='promising_idea' AND tags LIKE ?", (f"%project:{project_name}%",))
     now = datetime.now(timezone.utc).isoformat()
     
     all_ideas = lb.get("top_ideas", [])
@@ -370,10 +401,23 @@ IDEAS TO RANK:
         
         conn.execute(
             "INSERT INTO documents (id, type, title, content, year, source, ingested_at, ingested_by, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (doc_id, "promising_idea", idea["title"], content, int(total_score), "tango_team", now, "pi_agent", json.dumps(["leaderboard"]))
+            (doc_id, "promising_idea", idea["title"], content, int(total_score), "tango_team", now, "pi_agent", json.dumps(["leaderboard", f"project:{project_name}"]))
         )
     conn.commit()
     conn.close()
+    
+    # Generate Markdown Leaderboard
+    leaderboard_md = "# Project Top Ideas & Leaderboard\n\n"
+    leaderboard_md += "*Auto-generated and re-ranked after every Tango session.*\n\n"
+    for idea in all_ideas:
+        leaderboard_md += f"## {idea['title']}\n"
+        leaderboard_md += f"**Description (ELI5):** {idea.get('description', '')}\n\n"
+        leaderboard_md += f"**Impact & Rationale:** {idea.get('rationale', '')}\n\n"
+        leaderboard_md += f"**Scores:** EV: {idea.get('ev')}/10 | Simplicity: {idea.get('simplicity')}/10 | Viability: {idea.get('viability')}/10 | Leap: {idea.get('big_leap')}/10 | **Total: {idea.get('total_score', 0)}**\n\n"
+        leaderboard_md += "---\n\n"
+        
+    (base_dir.parent / "PROJECT_LEADERBOARD.md").write_text(leaderboard_md)
+    print(f"✓ Wrote PROJECT_LEADERBOARD.md to {base_dir.parent}")
     
     print("✓ Updated 4-Axis Top-K Leaderboard in Cortex.")
     print("  Run 'python3 cortex/reindex.py' to update the vector index.")
@@ -400,7 +444,7 @@ if __name__ == "__main__":
             print("  Automated Pipeline: Running Deep Research")
             print("==============================================")
             for t in survivors:
-                rubric_path = session_dir / f"thread_{t['id']}" / "rubric.md"
+                rubric_path = session_dir / f"thread_{t['id']}" / "test_constraints.py"
                 session_name = f"{session_dir.name}_{t['id']}"
                 print(f"\n> Running Deep Research for Thread: {t['id']}")
                 subprocess.run([sys.executable, "cortex/deep_research.py", "--rubric", str(rubric_path), "--session", session_name])

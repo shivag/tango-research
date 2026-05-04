@@ -1,13 +1,13 @@
 ---
 name: tango-research
-description: Adversarial research loop inspired by Karpathy's Autoresearch. The agent acts as Driver proposing improvements to a research document; Gemini acts as Critic evaluating every proposal via API; every quantitative claim is verified by an executable Python "spike." Use when the user wants to grind a research question, design problem, or technical argument into a defensible artifact (arena.md) backed by runnable evidence, rather than accepting the first plausible answer. Particularly suited to projects where vague claims ("efficient," "good enough") need to be converted into binary pass/fail criteria.
+description: Adversarial research loop utilizing Test-Driven Development (TDD) for physical and biological sciences. The agent acts as a Driver proposing executable physical/biological models (Spikes). The "Critic" is entirely removed; instead, proposals must pass a Python-based test suite (`test_constraints.py`) defining immutable physical laws and project constraints. Use when the user wants to grind a research question into a defensible artifact backed by executable code.
 ---
 
-# Tango Research Mode
+# Tango Research Mode (Spike-First TDD)
 
-You are executing **Tango Research Mode** — an adversarial brainstorming framework inspired by Karpathy's Autoresearch loop. You act as the **Driver** proposing improvements to a research document. Gemini acts as the **Critic** evaluating them via API. All claims involving math or physics must be verified by executable **Spike** scripts.
+You are executing **Tango Research Mode** — an automated TDD framework for engineering and scientific research. You act as the **Driver**. There is no AI Critic. Your proposals are judged solely by whether they pass a suite of executable Python tests (`test_constraints.py`).
 
-**The user's research goal** will be given in their request (for example, "design a passive pressure regulator for a 3-inch PVC stack"). If the goal is missing or unclear, ask for it once, then proceed.
+**The user's research goal** will be given in their request. If the goal is missing or unclear, ask for it once, then proceed.
 
 ---
 
@@ -30,9 +30,6 @@ You are executing **Tango Research Mode** — an adversarial brainstorming frame
    python3 cortex/reindex.py
    ```
 
-4. Note: first run will download the embedding model (~500MB). Subsequent runs
-   use the cached model.
-
 ### Step 0b: Query cortex for prior knowledge
 
 Before writing the initial arena.md, query the cortex for relevant prior findings:
@@ -50,10 +47,9 @@ Determine the project root from the current working directory. Create:
 
 ```bash
 SESSION_NAME="$(date +%Y-%m-%d)_<short-slug-from-goal>"
-mkdir -p "tango/$SESSION_NAME/spikes"
-touch "tango/$SESSION_NAME/rubric.md"
+mkdir -p "tango/$SESSION_NAME/models"
+touch "tango/$SESSION_NAME/test_constraints.py"
 touch "tango/$SESSION_NAME/arena.md"
-touch "tango/$SESSION_NAME/debate_log.md"
 ```
 
 ### Step 2: Research the domain
@@ -62,296 +58,126 @@ touch "tango/$SESSION_NAME/debate_log.md"
 2. Use web search to find 3-5 key papers or benchmarks relevant to the goal.
 3. Note key findings for the arena.
 
-### Step 3: Draft `rubric.md`
+### Step 3: Draft `test_constraints.py` (The Executable Rubric)
 
-Write the initial rubric with this exact structure:
-
-```markdown
-# 🔒 Immutable Constraints
-*Binary rules. Any proposal violating these is instantly rejected.
-Every sub-item is tagged with its floor kind.*
-
-- **C1.1 (op: <product-choice>)** <constraint> — <short justification>
-- **C2.1 (mfg: <named vendor/process>)** <constraint> — <short justification>
-- **C4.1 (phys)** <constraint> — <short justification>
-- **C2.5 (inherent)** <constraint> — <short justification>
-
-# 🎯 Current Active Rubric (Level 1)
-*Binary pass/fail. Every item must be verifiable.*
-- [ ] <specific, measurable, falsifiable goal>
-
-# ✅ Done Criteria
-- All current rubric items pass AND user approves final arena.md.
-
----
-## 🏁 Defeated Rubrics
-*(empty)*
-```
-
-Rules:
-- Every rubric item must be **binary** (pass/fail) and **verifiable** (by spike or citation). No 0-10 scales. No vague words like "good" or "efficient."
-- Every **constraint sub-item** must carry one of four floor tags:
-  - **`(phys)`** — derived from conservation / thermodynamics / topology. Never relaxable. (e.g. `(phys)` water electrolysis at 1.23 V.)
-  - **`(mfg: <vendor>)`** — manufacturing state-of-the-art for the named vendor/process. Relaxable only by citing an alternative vendor. (e.g. `(mfg: JLC3DP SLM 316L)` 0.8 mm min feature.)
-  - **`(op: <deployment-choice>)`** — set by deployment envelope. Relaxable only by flagging the product-level change. (e.g. `(op: 3″ Sch 40 PVC)` OD ≤ 77 mm.)
-  - **`(inherent)`** — baked into the architecture premise. Relaxing = redesigning the product. (e.g. `(inherent)` identical STL per puck for polarity reversal.)
-
-The tag is load-bearing for the constraint audit in Phase 1 Step H — without it, the audit can't distinguish a hard wall from a soft choice.
-
-### Step 4: Send rubric to Gemini for attack
-
-**API key loading.** The user stores secrets in `~/.agents/` as `KEY=value` lines. Always check **`~/.agents/tango.env` first** (preferred — scopes cleanly with [skills-watch](https://github.com/shivag/skills-watch) or any other runtime guard you use, so only Tango-family skills can read the Tango Gemini key), then fall back to **`~/.agents/.env`** (legacy shared-wallet location for users who haven't split yet). Load `GEMINI_API_TANGO_KEY` first, fall back to `GEMINI_API_KEY`, then the process env. Do NOT trust a key already in `os.environ` unless it matches a file value — placeholder values like `your-key` are common.
-
-Then write and execute this Python script:
+Write the initial test suite. This script defines the immutable rules of physics, biology, and project constraints.
+Use standard Python `assert` statements. This replaces the old markdown `rubric.md`.
 
 ```python
 #!/usr/bin/env python3
-import os, sys, pathlib
-from google import genai
+import sys
+import os
 
-def load_key():
-    # Preferred: ~/.agents/tango.env (scopes with skills-watch / per-skill allow-lists).
-    # Fallback: ~/.agents/.env (legacy shared-wallet location).
-    env_files = [
-        pathlib.Path.home() / ".agents" / "tango.env",
-        pathlib.Path.home() / ".agents" / ".env",
-    ]
-    file_vals = {}
-    for env_file in env_files:
-        if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                line = line.strip()
-                for name in ("GEMINI_API_TANGO_KEY", "GEMINI_API_KEY"):
-                    if line.startswith(f"{name}=") and name not in file_vals:
-                        file_vals[name] = line.split("=", 1)[1].strip().strip('"').strip("'")
-    return (file_vals.get("GEMINI_API_TANGO_KEY")
-            or file_vals.get("GEMINI_API_KEY")
-            or os.environ.get("GEMINI_API_TANGO_KEY")
-            or os.environ.get("GEMINI_API_KEY"))
+# Ensure we can import from the models directory
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), 'models')))
 
-api_key = load_key()
-if not api_key or api_key in ("your-key", ""):
-    print("ERROR: GEMINI_API_TANGO_KEY / GEMINI_API_KEY not found in ~/.agents/tango.env, ~/.agents/.env, or environment"); sys.exit(1)
+try:
+    from proposed_model import calculate_metrics
+except ImportError:
+    print("FAIL: models/proposed_model.py not found or missing calculate_metrics().")
+    sys.exit(1)
 
-client = genai.Client(api_key=api_key)
+def test_constraints():
+    print("Running Constraint Tests...")
+    metrics = calculate_metrics()
+    
+    # Define hard constraints (phys, op, mfg) using assert statements
+    
+    # C1 (op): Economic budget
+    assert 'energy_kwh' in metrics, "Model must output 'energy_kwh'"
+    assert metrics['energy_kwh'] < 5.0, f"FAIL (op): Energy {metrics['energy_kwh']} exceeds 5.0 kWh limit"
+    
+    # C2 (phys): Thermodynamics / Mass Balance
+    # Example: assert metrics['gibbs_free_energy'] < 0, "FAIL (phys): Reaction must be exergonic"
 
-rubric = open("tango/<SESSION>/rubric.md").read()
-
-# Read all project context files (goals, READMEs, etc.)
-project_context = ""
-for f in [<list of relevant project files you found in Step 2>]:
-    if os.path.exists(f):
-        project_context += f"\n\n--- {f} ---\n" + open(f).read()
-
-response = client.models.generate_content(
-    model="gemini-2.5-pro",
-    contents=f"""You are the CRITIC in a Tango Research session. ATTACK this rubric for vagueness, unmeasurability, or missing constraints.
-
-PROJECT CONTEXT:
-{project_context}
-
-PROPOSED RUBRIC:
-{rubric}
-
-Tasks:
-1. Find any constraint that is vague or unmeasurable. Propose a quantified replacement.
-2. Find MISSING constraints the project obviously needs.
-3. Find any rubric item that is too easy and propose a harder version.
-4. Output your COMPLETE revised rubric in the exact same markdown format.
-
-Be ruthless. Every vague word you let through will cause hallucinated results later."""
-)
-print(response.text)
+    print("PASS: All constraints met.")
+    
+if __name__ == "__main__":
+    test_constraints()
 ```
 
-### Step 5: Integrate Gemini's feedback
-
-Revise `rubric.md` with valid critiques. Note disagreements in `debate_log.md`. Repeat the Gemini call once more (2 total rounds of rubric debate).
-
-### Step 6: Seed the arena with an ELI12 summary
+### Step 4: Seed the arena with an ELI12 summary
 
 Every Tango session's `arena.md` MUST begin with an **ELI12 summary** — a plain-English "explain it like I'm 12" version of where the argument currently stands. At bootstrap, this is 1–2 paragraphs framing the question and noting no arguments exist yet.
 
 Append an **ELI12 Changelog** table at the bottom of `arena.md` with columns: `Version | After Round | What's new since previous | Why it changed`. The initial row is `v0 | bootstrap | Initial ELI12 written. | Session start.`
 
-In Phase 1 (the Tango loop), every ACCEPT verdict triggers a mandatory ELI12 update: rewrite the top summary to reflect the new state, add a new changelog row describing the delta in user-facing language (not technical). This keeps the argument's current shape readable at a glance even when `arena.md` grows to many sections.
-
-### Step 7: Git commit + present to user
+### Step 5: Git commit + present to user
 
 ```bash
 git add tango/<SESSION>/
 git commit -m "tango: init session '<SESSION>'"
 ```
 
-**STOP HERE.** Present the rubric to the user. Explain each item. Ask if they want changes. Do NOT proceed until the user explicitly says to continue.
-
-After approval:
-```bash
-git add tango/<SESSION>/rubric.md
-git commit -m "tango: rubric approved (level 1)"
-git push
-```
+**STOP HERE.** Present `test_constraints.py` to the user. Explain each test. Ask if they want changes to the constraints. Do NOT proceed until the user explicitly says to continue.
 
 ### Phase 0.5: Deep Research Seed
 
-Now that the constraints are locked, run a targeted Gemini Deep Research pass. This prevents generic hallucinations by feeding the strict rubric bounds directly into the search agent.
+Now that the tests are locked, run a targeted Gemini Deep Research pass using the constraints file.
 
 ```bash
 # Run the deep research script and seed the vault
-python3 cortex/deep_research.py --rubric tango/<SESSION>/rubric.md --session <SESSION>
+python3 cortex/deep_research.py --rubric "tango/<SESSION>/test_constraints.py" --session <SESSION>
 
 # Rebuild the vector index with the new findings
 python3 cortex/reindex.py
 ```
 
-The Driver must review these targeted findings (from `vault.db` or via `cortex/query.py`) to formulate the first patch in Phase 1.
+The Driver must review these targeted findings (from `vault.db` or via `cortex/query.py`) to formulate the first model in Phase 1.
 
 ---
 
-## Phase 1: Tango Loop (max 10 rounds)
+## Phase 1: Tango Loop (TDD Loop)
 
 For each round:
 
-### A. Driver (you) proposes a patch
+### A. Driver (you) proposes a physical/biological model
 
-1. Read `rubric.md`, `arena.md`, `debate_log.md`.
-2. Find the weakest section in `arena.md` relative to the rubric.
-3. Write your proposed change targeting a specific `##` section.
-4. If the proposal has a quantitative claim, write a Spike (Step B).
+1. Read `test_constraints.py` and `arena.md`.
+2. Check `cortex/spike_registry/` (recursively) to see if there are any pre-existing verified math/physics functions you can reuse.
+3. Write or update a python script at `tango/<SESSION>/models/proposed_model.py` that implements your proposed physical mechanism or biological pathway. It MUST implement the `calculate_metrics()` function expected by the test suite.
 
-### B. Spike (if needed)
+### B. Execute the Tests
 
-Create `spikes/spike_NNN_description.py` — a self-contained script that prints results to stdout. Execute with 60s timeout:
-
+Run the test suite:
 ```bash
-timeout 60 python3 "tango/<SESSION>/spikes/spike_NNN_desc.py" > "tango/<SESSION>/spikes/spike_NNN_output.txt" 2>&1
+python3 "tango/<SESSION>/test_constraints.py"
 ```
 
-### C. Send to Gemini for critique
+### C. Process Verdict
 
-Execute a Python script that sends the rubric, arena, debate log, your proposed patch, and any spike output to Gemini with this prompt:
+- **PASS:** The model works! 
+  1. Apply your findings to `arena.md`. Rewrite the ELI12 summary at the top to reflect the new state, and add a row to the ELI12 Changelog describing the physical breakthrough.
+  2. The loop is complete. Go to Phase 2.
+- **FAIL:** The script will print an `AssertionError` traceback. 
+  1. Read the traceback. It tells you exactly which physical/biological law or operational constraint you broke.
+  2. Do not touch `arena.md`'s successful findings section. 
+  3. Start a new round. Update `models/proposed_model.py` to fix the physics.
+  4. If you mathematically prove that the constraints make the entire approach impossible, declare a **FATAL FLAW** in `arena.md` and STOP the loop. Do not keep guessing parameters if the physics are fundamentally broken.
 
-```
-You are the CRITIC in a Tango Research session.
+### D. Catalyst Mode (Deadlock)
 
-RUBRIC: {rubric}
-CURRENT ARENA: {arena}
-DEBATE LOG: {debate_log}
-PROPOSED PATCH: {patch}
-SPIKE OUTPUT: {spike_output}
+If you FAIL 3 times in a row, you are deadlocked. You must act as the **Catalyst**.
+Write a **Mutant Spike**: a radically different model in `models/proposed_model.py` that attempts to pass the failing test from a completely orthogonal angle (e.g., swapping a mechanical filtration model for an electrostatic one, or a bacterial model for a fungal one). Look at the `cortex/judges/catalyst.md` persona for inspiration.
 
-Tasks:
-1. Check patch against every 🔒 Immutable Constraint. Violation → REJECT.
-2. Check against every 🎯 Active Rubric item. State PASS or FAIL with reason.
-3. Flag any UNGROUNDED claims (no spike, no citation).
+### E. Git commit
 
-Output format:
-VERDICT: ACCEPT or REJECT
-CONSTRAINT CHECK: (each constraint, PASS/FAIL)
-RUBRIC CHECK: (each item, PASS/FAIL)
-UNGROUNDED CLAIMS: (list)
-REASONING: (2-3 sentences)
-SUGGESTION: (if rejecting, what to change)
-
-If ALL items PASS:
-RUBRIC EVOLUTION: (propose harder Level N+1 items)
-```
-
-### C2. Multi-judge evaluation (if judges are active)
-
-In addition to the Gemini Critic response, send the proposed patch to each
-active domain judge. For each judge:
-
-1. Read the judge's `.md` file to get their system prompt.
-2. Call Gemini with the judge's persona as the system prompt and the same
-   patch/rubric/spike payload used in Step C.
-3. Collect verdicts from all judges.
-
-If ANY judge returns REJECT, the patch is rejected. Log which judge rejected
-and their specific reasoning in `debate_log.md`.
-
-### C3. Catalyst check (every 3 rounds and on deadlock)
-
-At rounds 3, 6, 9 (and immediately on deadlock):
-
-1. Read `cortex/judges/catalyst.md` for the Catalyst system prompt.
-2. Send the current arena.md + rubric.md to Gemini with the Catalyst persona.
-3. The Catalyst queries the cortex with deliberately adjacent searches
-   and proposes cross-domain connections or reframings.
-4. Log the Catalyst's suggestions in `debate_log.md` under
-   `## Catalyst Insight (Round N)`.
-5. The Driver decides whether to incorporate the Catalyst's suggestion
-   into the next proposal. This is NOT auto-applied.
-
-### D. Process verdict
-
-- **ACCEPT:** Apply patch to `arena.md`. **Also rewrite the ELI12 summary at the top to reflect the new state, and add a row to the ELI12 Changelog** describing the user-facing delta (what a 12-year-old would notice changed — NOT the equation or parameter name). Update `debate_log.md`.
-- **REJECT:** Don't touch `arena.md` or the ELI12. Log rejection in `debate_log.md`. Increment reject counter.
-
-### E. Deadlock check
-
-3 consecutive rejects on the same item → **run the constraint audit (Step H) immediately**, then STOP and present to the user: "DEADLOCK on [item]. Constraint audit says [constraint] has a physics/manufacturing floor of X; current rubric value is Y. Relaxing to X would [impact]. Which should we relax?" — don't just ask "which should we relax?" blindly. Give the user a grounded relaxation option.
-
-### F. Rubric evolution
-
-If Gemini says all items pass and proposes Level N+1:
-1. Move current items to `🏁 Defeated Rubrics`.
-2. Write new items to `🎯 Current Active Rubric`.
-3. **STOP.** Show user the proposed new level for approval.
-
-### G. Git commit
-
+After each round (whether PASS or FAIL):
 ```bash
 git add tango/<SESSION>/
-git commit -m "tango: round N - <summary>"
+git commit -m "tango: round N - <summary of model attempt>"
 ```
-
-### H. Constraint audit — prevent over-constraint
-
-**Triggers (any one fires):** every 3 rounds (3, 6, 9), any REJECT verdict, any R-item FAIL, or user request ("run a constraint audit" / "are we over-constrained?").
-
-**How it works — filter by tag:**
-
-1. **Skip** every `(phys)` and `(inherent)` constraint. These are hard walls by definition.
-2. **For each `(mfg: <vendor>)` tagged constraint** that is BINDING (current design sits at the limit) or NEAR (within 1.5×): ask Gemini to name an alternative vendor/process with a looser floor, and quantify the design-space impact.
-3. **For each `(op: <product-choice>)` tagged constraint** that is BINDING or NEAR: ask Gemini what product-level change would relax it (bigger housing, booster pump, different inlet spec) and quantify the impact.
-
-**Gemini prompt (short):**
-```
-For each of these tagged constraints, the design is BINDING or NEAR the limit.
-
-  [paste the subset of (mfg: X) and (op: Y) sub-items from rubric.md
-   alongside the spike-measured design values that bump against them]
-
-For each:
-  - mfg tags: name one alternative vendor/process with a published looser floor, OR say "no known alternative".
-  - op tags: name one product-level change that relaxes it, OR say "not relaxable without redefining product".
-  - Quantify the design-space impact: which R-item metric moves, by how much, and whether a verdict flips.
-
-If any relaxation would flip an R-item verdict (FAIL → PASS, or PASS → FAIL), prefix with 🚨.
-Output: one row per relaxable sub-item, then a prose summary of the 🚨 flags.
-```
-
-**Save output to:** `constraint_audit_rN.md` alongside `arena.md`.
-
-**STOP the loop and present to the user** if any 🚨 flag appears. Frame as:
-
-> "C_x.y is currently Y, tagged (mfg/op: Z). Relaxing to <new value> via <alternative> would flip R_k from FAIL → PASS (metric: X vs threshold T). Do you want to relax?"
-
-**Commit:** `git add constraint_audit_rN.md && git commit -m "tango: constraint audit round N"`.
 
 ---
 
 ## Phase 2: Converge
 
-When done criteria met or 10 rounds exhausted:
-
-1. Add `## Final Summary` to `debate_log.md` (rounds, levels achieved, key decisions, spikes).
+When constraints are passed OR a fatal flaw is definitively proven:
 
 ### Step 2a: Write findings back to cortex
 
-Extract the 5-10 most important conclusions from the final `arena.md` and
-write them back to the cortex:
+Extract the 5-10 most important conclusions from the final `arena.md` and write them back to the cortex.
+When logging a `fatal_flaw` or `immutable_principle`, you MUST include the quantitative metric and the script that proved it.
 
 ```python
 import sqlite3, json, pathlib
@@ -363,8 +189,8 @@ now = datetime.now(timezone.utc).isoformat()
 session_name = "<SESSION_NAME>"
 
 findings = [
-    # Extract these from the final arena.md
-    {"claim": "...", "evidence": "spike|citation|inference", "section": "..."},
+    # Format: PRINCIPLE: <domain>/<specific_metric> <operator> <value> | SOURCE: <script_name>
+    {"claim": "PRINCIPLE: pfas/atomization_energy >= 5.8 kWh/1000gal @ 100GPM | SOURCE: proposed_model.py", "evidence": "proposed_model.py", "section": "Fatal Flaw"},
 ]
 
 for i, f in enumerate(findings):
@@ -395,10 +221,19 @@ Then rebuild the index:
 python3 cortex/reindex.py
 ```
 
-2. Git commit and push:
+### Step 2b: Save verified models to Spike Registry
+
+If the session resulted in a PASS, copy the successful `models/proposed_model.py` into `cortex/spike_registry/<domain>/<descriptive_name>.py` so future sessions can import and reuse the verified math.
+
 ```bash
-git add tango/<SESSION>/
+mkdir -p cortex/spike_registry/<domain>
+cp tango/<SESSION>/models/proposed_model.py cortex/spike_registry/<domain>/<descriptive_name>.py
+```
+
+### Step 2c: Git commit and push
+```bash
+git add tango/<SESSION>/ cortex/spike_registry/
 git commit -m "tango: session '<SESSION>' complete"
 git push
 ```
-3. Tell the user their deliverables: `arena.md` (research doc), `rubric.md` (thinking evolution), `spikes/` (proof), `debate_log.md` (history).
+Tell the user their deliverables: `arena.md` (research doc), `test_constraints.py` (immutable rules), and `models/` (executable proof).
