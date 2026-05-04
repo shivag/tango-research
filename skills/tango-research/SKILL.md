@@ -21,20 +21,20 @@ You are executing **Tango Research Mode** — an automated TDD framework for eng
 
 2. For each active domain judge, check if the cortex has relevant content:
    ```bash
-   python3 cortex/query.py "<judge's seed_query>" --mode semantic --limit 5
+   python3 ~/code/tango-research/cortex/query.py "<judge's seed_query>" --mode semantic --limit 5
    ```
 
 3. If fewer than 5 results are returned, seed the cortex:
    ```bash
-   python3 cortex/ingest.py "<judge's seed_query>" --limit 100 --judge "<judge_name>"
-   python3 cortex/reindex.py
+   python3 ~/code/tango-research/cortex/ingest.py "<judge's seed_query>" --limit 100 --judge "<judge_name>"
+   python3 ~/code/tango-research/cortex/reindex.py
    ```
 
 ### Step 0b: Query cortex for prior knowledge
 
 Before writing the initial arena.md, query the cortex for relevant prior findings:
 ```bash
-python3 cortex/query.py "<research goal>" --mode both --limit 10
+python3 ~/code/tango-research/cortex/query.py "<research goal>" --mode both --limit 10
 ```
 
 If results include `type=finding` entries from prior Tango sessions, summarize
@@ -117,10 +117,10 @@ Now that the tests are locked, run a targeted Gemini Deep Research pass using th
 
 ```bash
 # Run the deep research script and seed the vault
-python3 cortex/deep_research.py --rubric "tango/<SESSION>/test_constraints.py" --session <SESSION>
+python3 ~/code/tango-research/cortex/deep_research.py --rubric "tango/<SESSION>/test_constraints.py" --session <SESSION>
 
 # Rebuild the vector index with the new findings
-python3 cortex/reindex.py
+python3 ~/code/tango-research/cortex/reindex.py
 ```
 
 The Driver must review these targeted findings (from `vault.db` or via `cortex/query.py`) to formulate the first model in Phase 1.
@@ -218,7 +218,7 @@ conn.close()
 
 Then rebuild the index:
 ```bash
-python3 cortex/reindex.py
+python3 ~/code/tango-research/cortex/reindex.py
 ```
 
 ### Step 2b: Save verified models to Spike Registry
