@@ -10,38 +10,39 @@ Packaged as an [agentskills.io](https://agentskills.io) / [skills.sh](https://sk
 
 ---
 
-## Install
+## Install & Setup
 
+You can set this up in three quick steps.
+
+### Step 1: Get the Codebase
+If you want to run Claude Code directly inside this research project, clone it:
+```bash
+git clone https://github.com/shivag/tango-research.git && cd tango-research
+```
+*(Claude Code will automatically load the skills in this project from `.claude/skills/`).*
+
+Alternatively, to add this skill to your **own pre-existing project**:
 ```bash
 npx skills add shivag/tango-research
 ```
 
-That's it. The [`skills` CLI](https://github.com/vercel-labs/skills) drops `SKILL.md` into `.agents/skills/tango-research/` (the universal location read by Antigravity, Cursor, Gemini CLI, Amp, Cline, Codex, Firebender, GitHub Copilot, Kimi Code CLI, OpenCode, Warp) and symlinks it into `.claude/skills/` for Claude Code.
+### Step 2: Set up the Python Environment
+The research cortex uses a SQLite vector database for long-term memory. Set up the dedicated virtual environment and install the required dependencies:
+```bash
+python3 -m venv ~/.venv-cortex
+~/.venv-cortex/bin/pip install --upgrade pip
+~/.venv-cortex/bin/pip install sentence-transformers sqlite-vec requests pysqlite3 einops google-genai pydantic
+```
 
-Flags:
-- `-g` / `--global` — install to `~/.agents/skills/` instead of the current project
-- `--agent claude-code cursor` — restrict to specific agents
-- `--skill tango-research` — explicit skill selection (only needed if a repo ships multiple skills)
-
-Browse the skill on [skills.sh/shivag/tango-research/tango-research](https://skills.sh/shivag/tango-research/tango-research).
+### Step 3: Add your Gemini API Key
+The skill calls **Gemini 2.5 Pro** as the critic. Create a key at [aistudio.google.com](https://aistudio.google.com/apikey), then add it to your agents configuration:
+```bash
+mkdir -p ~/.agents
+echo "GEMINI_API_KEY=your-api-key-here" > ~/.agents/tango.env
+```
+*(You can also use `GEMINI_API_TANGO_KEY` or export it as `export GEMINI_API_KEY=...` in your shell).*
 
 ---
-
-## Prerequisites
-
-The skill calls **Gemini 2.5 Pro** as the critic, so you need a Gemini API key. Create `~/.agents/tango.env` (preferred — scopes cleanly with [skills-watch](https://github.com/shivag/skills-watch) or any runtime guard) with:
-
-```
-GEMINI_API_TANGO_KEY=your-key-here
-```
-
-`~/.agents/.env` is also accepted as a legacy fallback for users who keep a shared key-wallet. (`GEMINI_API_KEY` is accepted as a variable-name fallback in either file.) Get a key at [aistudio.google.com](https://aistudio.google.com/apikey).
-
-You also need Python 3 and the `google-genai` package:
-
-```bash
-pip install google-genai
-```
 
 ---
 
